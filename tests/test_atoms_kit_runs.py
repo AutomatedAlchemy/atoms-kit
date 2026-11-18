@@ -249,7 +249,7 @@ def run_dir(result):
 
 
 def R_hand(q):
-    """common.md's R(q), written out here independently of atoms_core."""
+    """the contract's R(q), written out here independently of atoms_core."""
     w, x, y, z = q
     return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
                      [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
