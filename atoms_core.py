@@ -1,7 +1,7 @@
 """atoms-kit numerical core. Runs under the engine python (numpy, scipy; ase and spglib
 for lattices). main.py never imports this module.
 
-Conventions (common.md): lengths in Å, the beam travels along +z, z = 0 is the entrance
+Conventions: lengths in Å, the beam travels along +z, z = 0 is the entrance
 surface. A quaternion is (w, x, y, z), unit length, w >= 0, and is the active rotation
 crystal -> lab: r_lab = R(q) r_crystal. A lattice cell is a 3x3 array whose rows are the
 lattice vectors a1, a2, a3 in the crystal frame, in the lower-triangular form (a1 along x,

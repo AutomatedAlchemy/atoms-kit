@@ -4,31 +4,33 @@
 every grain: a crystal block of an element or from a CIF, one oriented grain, a twist or
 tilt bicrystal, a layered polycrystal (2D Voronoi per layer) and a 3D Voronoi
 polycrystal. Its runs are the input of em-kit (diffraction) and lammps-kit.
-Built 2026-11-13 from the build plan (Stufe 1a). The command list is the skill
-text: `main.py --print-skill`.
+The command list is the skill text: `main.py --print-skill`.
 
 ## What a new host needs
 
-- The shared python `python3` with
-  numpy, scipy, ase, spglib (engine `atoms-python`; `ATOMS_KIT_PYTHON` overrides it).
-- Optional: cifsearch with its own `.venv` for `from-cif REF` (network). Local CIF paths
-  need nothing else. `ATOMS_KIT_CIFSEARCH` / `ATOMS_KIT_CIFSEARCH_PYTHON` override paths.
-- `main.py doctor` reports engine, packages, disk, cifsearch and skill state.
-  `main.py --install` adds the alias and the skill.
+- An engine python with numpy, scipy, ase, spglib (engine `atoms-python`). Order:
+  `ATOMS_KIT_PYTHON`, else the tool-owned venv `~/.local/share/atoms-kit/venv`, else an
+  error that names `atoms-kit setup-venv`. `setup-venv` creates the venv with the python
+  it runs under and installs `requirements-engine.txt` (lower bounds = tested versions).
+- Optional: cifsearch for `from-cif REF` (network): `ATOMS_KIT_CIFSEARCH` (its `main.py`,
+  with `ATOMS_KIT_CIFSEARCH_PYTHON` or its `.venv`) or `cifsearch` on PATH. A local CIF
+  path needs nothing else.
+- `main.py doctor` reports engine and where it came from, packages, disk, cifsearch and
+  skill state. `main.py --install` adds the alias and the skill.
 
 ## Layout
 
 | File | Content |
 |---|---|
-| `main.py` | stdlib only. Advertise guard, skill text, argument parsing, `info --at` rule (`grains_at`), cifsearch call, `doctor`. Loads `simrun.py` as `atoms_kit.simrun`. |
-| `simrun.py` | byte copy of `../simrun/simrun.py`. Never edit. |
+| `main.py` | stdlib only. Advertise guard, skill text, argument parsing, engine resolution, `setup-venv`, `info --at` rule (`grains_at`), cifsearch call, `doctor`. Loads `simrun.py` as `atoms_kit.simrun`. |
+| `simrun.py` | byte copy of the simrun template (`../simrun/simrun.py` in the AutomatedAlchemy checkout). Never edit. |
 | `worker.py` | runs in the run folder under atoms-python: builds, writes files, computes check values into `summary.json`. |
 | `atoms_core.py` | numpy core: quaternions, lattices, `fill_region`, Voronoi assignment, boundary removal, orientation measurement, file writers and readers. |
 | `atoms_tool.py` | engine helper outside run folders: `resolve` (lattice), `info FILE`, `convert`. |
 | `data/mg_hcp.cif` | hexagonal Mg test fixture (P6_3/mmc). |
 | `data/zno_wurtzite.cif`, `data/cu_monoclinic.cif` | test fixtures: a polar compound (P6_3mc) and a low-symmetry cell. |
 
-## Contracts (common.md)
+## Contracts
 
 - Lab frame: beam along +z, z = 0 entrance surface, Å. Quaternion (w, x, y, z), w >= 0,
   active crystal -> lab, `r_lab = R(q) r_crystal`.
@@ -44,7 +46,7 @@ text: `main.py --print-skill`.
 - Assignment: nearest seed in xy per layer (`single`, `bicrystal`, `layered`) or in 3D
   (`voronoi3d`). Ties go to the lower index. `info --at` uses the same rule; for
   voronoi3d it splits the beam line into z segments.
-- Random numbers: orientations from `default_rng(seed)` as common.md says (grain_id
+- Random numbers: orientations from `default_rng(seed)` as the contract says (grain_id
   order), seeds from `default_rng([seed, 0])`, lattice origins from `[seed, 2]`. Same
   seed -> byte-identical files.
 - `--zone` without `--x`: the shortest lattice direction normal to the zone, ties to
@@ -98,13 +100,12 @@ text: `main.py --print-skill`.
   several %. Atoms within 3 d_nn of a face count less, so damage there shows less.
 - `convert` keeps grain_id and layer only in extxyz. Non-orthogonal cells go to CIF and
   POSCAR only.
-- Out of scope: twin, bend, strain, stack, crop, from-truth, relaxation (Stufe 1b adds a
-  deck to `data/`), remote hosts.
+- Out of scope: twin, bend, strain, stack, crop, from-truth, relaxation, remote hosts.
 
 ## Tests
 
 ```bash
-python3 -m pytest -q atoms_kit
+python3 -m pytest -q -p no:cacheprovider
 ATOMS_KIT_SLOW=1 ... -k slow -s      # the 3 polycrystals of the skill text, every check pass
 ```
 

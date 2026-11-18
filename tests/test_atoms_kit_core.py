@@ -18,7 +18,7 @@ A = 4.08
 
 
 def test_quaternion_convention_hand_case():
-    # common.md: q = (cos 8.5°, 0, 0, sin 8.5°) puts crystal [100] at lab (cos 17°, sin 17°, 0)
+    # contract: q = (cos 8.5°, 0, 0, sin 8.5°) puts crystal [100] at lab (cos 17°, sin 17°, 0)
     q = [math.cos(math.radians(8.5)), 0.0, 0.0, math.sin(math.radians(8.5))]
     R = core.quat_to_matrix(q)
     assert R @ [1, 0, 0] == pytest.approx([math.cos(math.radians(17)), math.sin(math.radians(17)), 0], abs=1e-12)
@@ -63,8 +63,8 @@ def test_zone_x_not_normal_is_projected_and_reported():
         core.zone_rotation(np.eye(3) * A, [1, 1, 0], [2, 2, 0])
 
 
-def test_random_orientations_follow_common_md():
-    # common.md: four normal numbers from numpy.random.default_rng(seed), normalised,
+def test_random_orientations_follow_the_contract():
+    # contract: four normal numbers from numpy.random.default_rng(seed), normalised,
     # sign flipped so that w >= 0; written here without the kit's quaternion code
     rng = np.random.default_rng(42)
     want = []
