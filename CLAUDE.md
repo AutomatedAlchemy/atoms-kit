@@ -23,7 +23,7 @@ The command list is the skill text: `main.py --print-skill`.
 | File | Content |
 |---|---|
 | `main.py` | stdlib only. Advertise guard, skill text, argument parsing, engine resolution, `setup-venv`, `info --at` rule (`grains_at`), cifsearch call, `doctor`. Loads `simrun.py` as `atoms_kit.simrun`. |
-| `simrun.py` | byte copy of the simrun template (`../simrun/simrun.py` in the AutomatedAlchemy checkout). Never edit. |
+| `simrun.py` | the simrun template, the same file in every kit. Never edit. |
 | `worker.py` | runs in the run folder under atoms-python: builds, writes files, computes check values into `summary.json`. |
 | `atoms_core.py` | numpy core: quaternions, lattices, `fill_region`, Voronoi assignment, boundary removal, orientation measurement, file writers and readers. |
 | `atoms_tool.py` | engine helper outside run folders: `resolve` (lattice), `info FILE`, `convert`. |
@@ -109,9 +109,9 @@ python3 -m pytest -q -p no:cacheprovider
 ATOMS_KIT_SLOW=1 ... -k slow -s      # the 3 polycrystals of the skill text, every check pass
 ```
 
-`test_atoms_kit_main.py` runs without numpy; `_core` and `_runs` skip without numpy,
+`test_atoms_kit_main.py` runs without numpy; `test_atoms_kit_core.py` and `test_atoms_kit_runs.py` skip without numpy,
 scipy, ase or spglib. Runs in tests go to `tmp_path` (`ATOMS_KIT_RUNS`,
-`ATOMS_KIT_MIN_FREE_GB=0`). `_runs` builds each structure once: when collection ends
+`ATOMS_KIT_MIN_FREE_GB=0`). `test_atoms_kit_runs.py` builds each structure once: when collection ends
 and a selected test uses `shared` (hook in `tests/conftest.py`), a background thread
 starts all CLI builds (`BUILDS`, 3 processes at a time, own temporary folder, removed
 at exit; builds still running at exit or after 600 s are killed) while the core tests

@@ -1162,7 +1162,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_bicrystal)
 
     p = sub.add_parser("polycrystal", help="layered 2D Voronoi or 3D Voronoi grains")
-    p.add_argument("--mode", choices=["layered", "voronoi3d"], required=True)
+    p.add_argument("--mode", choices=["layered", "voronoi3d"], required=True,
+                   help="layered: 2D Voronoi per layer; voronoi3d: 3D Voronoi grains")
     p.add_argument("--layers", type=int, help="layered: number of layers")
     p.add_argument("--thickness-nm", type=float, nargs="+", metavar="T",
                    help="layered: one thickness for all layers, or one per layer")
@@ -1186,7 +1187,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("convert", help="between extxyz, LAMMPS data, CIF, POSCAR and xyz")
     p.add_argument("src", metavar="SRC", help="a run (its structure.extxyz) or a structure file")
-    p.add_argument("-o", "--output", required=True, metavar="FILE")
+    p.add_argument("-o", "--output", required=True, metavar="FILE", help="target file; the format follows the suffix")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_convert)
 

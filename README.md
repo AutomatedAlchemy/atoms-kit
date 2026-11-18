@@ -17,7 +17,7 @@ python3 main.py --print-skill            # the full command list
 
 `main.py` uses the standard library only. The builds run in an engine python with numpy,
 scipy, ase and spglib; `ATOMS_KIT_PYTHON` names it. Runs go to `~/atoms-kit/runs/`.
-`simrun.py` is a byte copy of the template in the `simrun` repository.
+`simrun.py` is the simrun template, the same file in every kit.
 
 Tests: `python3 -m pytest` (offline, about 15 s).
 
