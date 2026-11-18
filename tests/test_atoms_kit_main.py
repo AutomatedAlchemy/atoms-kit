@@ -46,9 +46,9 @@ def test_advertise_guard_comes_before_heavy_imports():
 
 
 def test_simrun_copy_is_identical():
-    shared = KIT_DIR.parent / "_shared" / "simrun.py"
+    shared = KIT_DIR.parent / "simrun" / "simrun.py"
     if not shared.is_file():
-        pytest.skip("no _shared/simrun.py next to the kit")
+        pytest.skip("no simrun/simrun.py next to the kit")
     assert (KIT_DIR / "simrun.py").read_bytes() == shared.read_bytes()
 
 

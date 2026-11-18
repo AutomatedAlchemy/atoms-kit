@@ -3,8 +3,8 @@
 Runs are local. The optional extension simrun_remote.py (attached as kit.remote) sends
 them to other computers over ssh; this file never imports it.
 
-Standard library only, Python 3.9 or newer. The template is tools/_shared/simrun.py.
-Each kit carries a byte-identical copy at <kit>/simrun.py; tools/_shared/
+Standard library only, Python 3.9 or newer. The template is simrun.py in the simrun repository.
+Each kit carries a byte-identical copy at <kit>/simrun.py; the simrun repository's
 test_simrun_copies.py compares the checksums. This file names no kit and no package:
 everything kit-specific comes in through a Kit object.
 
