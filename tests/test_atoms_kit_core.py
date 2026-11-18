@@ -1,0 +1,468 @@
+"""atoms_core with numpy: quaternion convention, lattices, fill, boundary removal, file
+writers, and the four checks on intact and on damaged structures."""
+import copy
+import functools
+import math
+
+import pytest
+
+np = pytest.importorskip("numpy")
+pytest.importorskip("scipy")
+pytest.importorskip("ase")
+pytest.importorskip("spglib")
+
+import atoms_kit_testlib as lib  # noqa: E402
+
+core = lib.load("core", "atoms_core.py")
+A = 4.08
+
+
+def test_quaternion_convention_hand_case():
+    # common.md: q = (cos 8.5°, 0, 0, sin 8.5°) puts crystal [100] at lab (cos 17°, sin 17°, 0)
+    q = [math.cos(math.radians(8.5)), 0.0, 0.0, math.sin(math.radians(8.5))]
+    R = core.quat_to_matrix(q)
+    assert R @ [1, 0, 0] == pytest.approx([math.cos(math.radians(17)), math.sin(math.radians(17)), 0], abs=1e-12)
+    # 90° about x: crystal y goes to lab z
+    h = math.sqrt(0.5)
+    assert core.quat_to_matrix([h, h, 0, 0]) @ [0, 1, 0] == pytest.approx([0, 0, 1], abs=1e-12)
+
+
+def test_matrix_quat_round_trip_and_product():
+    qs = core.random_quats(7, 20)
+    assert np.all(qs[:, 0] >= 0)
+    for q in qs:
+        assert core.matrix_to_quat(core.quat_to_matrix(q)) == pytest.approx(q, abs=1e-12)
+    a, b = qs[0], qs[1]
+    assert core.quat_to_matrix(core.quat_mul(a, b)) == pytest.approx(
+        core.quat_to_matrix(a) @ core.quat_to_matrix(b), abs=1e-12)
+
+
+def test_zone_rotation_112_and_default_x():
+    cell = np.eye(3) * A
+    R, xdir, xa = core.zone_rotation(cell, [1, 1, 2])
+    assert R @ (np.array([1, 1, 2]) / math.sqrt(6)) == pytest.approx([0, 0, 1], abs=1e-12)
+    assert xdir == [1, -1, 0] and xa == {"uvw": [1.0, -1.0, 0.0], "projected": False}
+    assert R @ (np.array([1, -1, 0]) / math.sqrt(2)) == pytest.approx([1, 0, 0], abs=1e-12)
+    R, xdir, _ = core.zone_rotation(cell, [0, 0, 1])
+    assert R == pytest.approx(np.eye(3)) and xdir == [1, 0, 0]
+    # hexagonal: [100] and [110] are both of length a; [100] wins, so zone 0 0 1 is the
+    # identity, the same orientation as bulk
+    hexcell = np.array([[3.2, 0, 0], [-1.6, 3.2 * math.sqrt(3) / 2, 0], [0, 0, 5.2]])
+    R, xdir, _ = core.zone_rotation(hexcell, [0, 0, 1])
+    assert xdir == [1, 0, 0] and R == pytest.approx(np.eye(3), abs=1e-12)
+
+
+def test_zone_x_not_normal_is_projected_and_reported():
+    # hand: zone [001], x = [111]: lab x is [110]/sqrt2 and [111]/sqrt3 goes to
+    # (sqrt(2/3), 0, 1/sqrt3) = (0.8165, 0, 0.5774)
+    R, xdir, xa = core.zone_rotation(np.eye(3) * A, [0, 0, 1], [1, 1, 1])
+    assert xdir == [1, 1, 1] and xa == {"uvw": [1.0, 1.0, 0.0], "projected": True}
+    assert R @ (np.array([1, 1, 1]) / math.sqrt(3)) == pytest.approx([math.sqrt(2 / 3), 0, 1 / math.sqrt(3)],
+                                                                       abs=1e-12)
+    with pytest.raises(ValueError, match="parallel"):
+        core.zone_rotation(np.eye(3) * A, [1, 1, 0], [2, 2, 0])
+
+
+def test_random_orientations_follow_common_md():
+    # common.md: four normal numbers from numpy.random.default_rng(seed), normalised,
+    # sign flipped so that w >= 0; written here without the kit's quaternion code
+    rng = np.random.default_rng(42)
+    want = []
+    for _ in range(2 * 3):
+        v = rng.normal(size=4)
+        v = v / np.sqrt((v * v).sum())
+        want.append(-v if v[0] < 0 else v)
+    lat = core.lattice_from_element("Au", a=A)
+    desc = core.make_description({"kind": "layered", "box_A": [50, 50, 20], "lattice": lat, "seed": 42,
+                                  "min_dist_A": 2.0, "layers": 2, "grains": 3, "thickness_A": [10]})
+    assert np.array([g["quat"] for g in desc["grains"]]) == pytest.approx(np.array(want), abs=1e-15)
+
+
+def test_density_ratio_is_not_biased_by_the_box_faces():
+    # Au with the lattice at the box corner: a 40 Å edge holds 20 planes of spacing a/2
+    # (19.6 fit), so the plain count is (20/19.6)^3 = 1.0612 times n0 V
+    lat = core.lattice_from_element("Au", a=A)
+    for box, spec in (([40, 40, 40], {}), ([30, 30, 30], {"zone": [1, 1, 2]}),
+                      ([50, 50, 30], {"zone": [1, 1, 0]})):
+        q = core.single_orientation(lat, spec)[0]
+        desc = core.make_description({"kind": "single", "box_A": box, "lattice": lat, "quat": q,
+                                      "min_dist_A": 2.0})
+        b = core.build(desc)
+        v = core.evaluate(b["pos"], b["grain_id"], desc, 1, species=b["species"])
+        if not spec:
+            assert v["density_ratio_plain"] == pytest.approx((20 / (40 / (A / 2))) ** 3, abs=1e-9)
+        assert v["density_ratio_plain"] > 1.01
+        assert v["density_ratio"] == pytest.approx(1.0, abs=4e-3), (box, spec)
+        # 5 % of the atoms deleted at random still fails (the window weights atoms within
+        # 2 d_nn of a face down, so damage there counts less)
+        keep = np.random.default_rng(1).random(len(b["pos"])) >= 0.05
+        assert core.evaluate(b["pos"][keep], b["grain_id"][keep], desc, 1)["density_ratio"] < 0.97
+
+
+@pytest.mark.parametrize("fixture,box", [("zno_wurtzite.cif", 30.0), ("cu_monoclinic.cif", 34.0)])
+def test_orientation_of_compound_and_low_symmetry_cifs(fixture, box):
+    lat = core.lattice_from_cif(str(lib.KIT_DIR / "data" / fixture))
+    quats = [core.single_orientation(lat, {"zone": [0, 1, 0]})[0]] + list(core.random_quats(5, 3))
+    for q in quats:
+        desc = core.make_description({"kind": "single", "box_A": [box] * 3, "lattice": lat, "quat": q,
+                                      "min_dist_A": 1.5})
+        b = core.build(desc)
+        v = core.evaluate(b["pos"], b["grain_id"], desc, 1, species=b["species"])
+        assert v["orientation_back_deg"] < 1e-3, (fixture, list(q))
+        assert v["density_ratio"] == pytest.approx(1.0, abs=4e-3)
+    if fixture.startswith("zno"):
+        assert lat["element"] is None and lat["formula"] == "OZn"
+        # wrong polarity: the stated orientation turned 180° about crystal a1 maps +c to
+        # -c; the species-blind vector set cannot see that, the labelled one must
+        desc["grains"][0]["quat"] = list(core.quat_mul(q, [0, 1, 0, 0]))
+        assert core.evaluate(b["pos"], b["grain_id"], desc, 1,
+                             species=b["species"])["orientation_back_deg"] > 179
+
+
+def test_hexagonal_cif_fixture_density_and_neighbour_distance():
+    lat = core.lattice_from_cif(str(lib.KIT_DIR / "data" / "mg_hcp.cif"))
+    a, c = 3.2094, 5.2105
+    # hand: two atoms per cell of volume a^2 c sqrt(3)/2
+    assert lat["number_density_A3"] == pytest.approx(2 / (a * a * c * math.sqrt(3) / 2), rel=1e-9)
+    # c/a = 1.6235 < sqrt(8/3): the nearest neighbour is out of plane, sqrt(a^2/3 + c^2/4)
+    assert lat["d_nn_A"] == pytest.approx(math.sqrt(a * a / 3 + c * c / 4), rel=1e-6)
+    assert lat["spacegroup"] == 194 and lat["laue_group"] == "6/mmm"
+    desc = core.make_description({"kind": "single", "box_A": [5 * a, 5 * a * math.sqrt(3) / 2, 4 * c],
+                                  "lattice": lat, "quat": [1, 0, 0, 0], "min_dist_A": 2.0})
+    built = core.build(desc)
+    v = core.evaluate(built["pos"], built["grain_id"], desc, 1)
+    assert v["density_ratio_plain"] == pytest.approx(1.0, abs=1e-12)    # whole cells
+    assert v["density_ratio"] == pytest.approx(1.0, abs=4e-3)
+    assert v["min_distance_A"] == pytest.approx(math.sqrt(a * a / 3 + c * c / 4), abs=1e-6)
+    assert v["orientation_back_deg"] < 1e-4
+
+
+@functools.lru_cache(maxsize=None)
+def _small_layered_built(seed):
+    lat = core.lattice_from_element("Au", a=A)
+    desc = core.make_description({"kind": "layered", "box_A": [90, 90, 80], "lattice": lat, "seed": seed,
+                                  "min_dist_A": 2.0, "layers": 2, "grains": 2, "thickness_A": [40]})
+    return lat, desc, core.build(desc)
+
+
+def _small_layered(seed=5):
+    """Built once per seed and shared; each test gets its own copy to change."""
+    return copy.deepcopy(_small_layered_built(seed))
+
+
+def _checks(v, built=None):
+    """The checks of main.collect_build (the same limits that go into result.json) for the
+    values v; built gives the builder's boundary counts."""
+    m = lib.main_module()
+    summary = {"min_dist_A": 2.0, "n_atoms": 0, "box_A": [0, 0, 0], "kind": "layered",
+               "removed_at_boundaries": 0, "grain_atoms": {}, **v}
+    if built is not None:
+        summary.update(n_atoms=len(built["pos"]), removed_at_boundaries=built["removed"],
+                       boundary_removed_frac=built["boundary_removed_frac"],
+                       density_ratio_removed=built["density_ratio_removed"])
+    job = {"params": {"lattice": {}}}
+    import json
+    import tempfile
+    from pathlib import Path
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
+        return {c["name"]: c for c in m.collect_build(Path(tmp), job)["checks"]}
+
+
+def _statuses(v, built=None):
+    """Pass (True) or fail (False) of each check."""
+    return {n: c["status"] != "fail" for n, c in _checks(v, built).items()}
+
+
+def test_checks_pass_then_fail_on_damage():
+    lat, desc, b = _small_layered()
+    pos, gid = b["pos"].copy(), b["grain_id"].copy()
+    ok = _statuses(core.evaluate(pos, gid, desc, 4), b)
+    assert all(ok.values()), ok
+    assert set(ok) == {"min_distance_A", "density_ratio", "n_grains", "orientation_back_deg",
+                       "boundary_removed_frac"}
+
+    # two atoms moved together
+    p = pos.copy()
+    p[10] = p[11] + [0.5, 0, 0]
+    assert _statuses(core.evaluate(p, gid, desc, 4), b) == {**ok, "min_distance_A": False}
+
+    # 5 % of the atoms deleted (every 20th)
+    keep = np.ones(len(pos), bool)
+    keep[::20] = False
+    s = _statuses(core.evaluate(pos[keep], gid[keep], desc, 4), b)
+    assert not s["density_ratio"] and s["min_distance_A"] and s["n_grains"]
+
+    # all atoms of grain 3 deleted
+    keep = gid != 3
+    s = _statuses(core.evaluate(pos[keep], gid[keep], desc, 4), b)
+    assert not s["n_grains"]
+
+    # grain 2 rotated by 2° about z around its centre
+    p = pos.copy()
+    m = gid == 2
+    c = p[m].mean(axis=0)
+    t = math.radians(2.0)
+    Rz = np.array([[math.cos(t), -math.sin(t), 0], [math.sin(t), math.cos(t), 0], [0, 0, 1]])
+    p[m] = (p[m] - c) @ Rz.T + c
+    v = core.evaluate(p, gid, desc, 4)
+    assert not _statuses(v, b)["orientation_back_deg"]
+    assert v["orientations"]["2"]["misorientation_deg"] == pytest.approx(2.0, abs=1e-3)
+    assert v["orientations"]["0"]["misorientation_deg"] < 1e-4
+
+
+@functools.lru_cache(maxsize=None)
+def _voronoi3d_built(seed):
+    lat = core.lattice_from_element("Au", a=A)
+    desc = core.make_description({"kind": "voronoi3d", "box_A": [60, 60, 60], "lattice": lat, "seed": seed,
+                                  "min_dist_A": 2.0, "grains": 4})
+    b = core.build(desc)
+    return desc, b, core.evaluate(b["pos"], b["grain_id"], desc, 4)
+
+
+def _voronoi3d(seed=3):
+    """voronoi3d 60^3, 4 grains: description, build and check values, built once and
+    shared; each test gets its own copy."""
+    return copy.deepcopy(_voronoi3d_built(seed))
+
+
+def test_polycrystal_density_is_corrected_for_the_boundary_cut_and_still_fails_on_damage():
+    desc, b, v = _voronoi3d()
+    n_kept, n_removed = len(b["pos"]), b["removed"]
+    # hand: the share the cut removed, from the two counts
+    f = n_removed / (n_kept + n_removed)
+    assert b["boundary_removed_frac"] == pytest.approx(f, abs=1e-15)
+    assert 0.015 < f < 0.035                     # 2-2.5 % for random grains with the 2.0 Å cut
+    c = _checks(v, b)
+    assert {n: x["status"] for n, x in c.items()} == {
+        "min_distance_A": "pass", "density_ratio": "pass", "n_grains": "pass",
+        "orientation_back_deg": "pass", "boundary_removed_frac": "pass"}
+    assert c["density_ratio"]["value"] == pytest.approx(v["density_ratio"] + b["density_ratio_removed"],
+                                                        abs=1e-12)
+    assert c["density_ratio"]["value"] == pytest.approx(1.0, abs=0.005)
+    assert v["density_ratio"] < 0.985            # uncorrected: the old warning
+    assert c["boundary_removed_frac"]["value"] == pytest.approx(f, abs=1e-15)
+    # hand: plain count with n0 = 4/a^3 in 60^3, corrected the same way, is near 1
+    plain = n_kept / (4 / A ** 3 * 60.0 ** 3)
+    assert v["density_ratio_plain"] == pytest.approx(plain, rel=1e-12)
+    assert plain / (1 - f) == pytest.approx(1.0, abs=0.01)
+    # every 20th atom deleted: about 19/20 of the corrected value, below 0.97 -> fail
+    keep = np.ones(n_kept, bool)
+    keep[::20] = False
+    deleted = n_kept - int(keep.sum())
+    assert deleted == -(-n_kept // 20)
+    vd = core.evaluate(b["pos"][keep], b["grain_id"][keep], desc, 4)
+    cd = _checks(vd, b)
+    assert cd["density_ratio"]["status"] == "fail"
+    assert cd["density_ratio"]["value"] == pytest.approx(0.95 * c["density_ratio"]["value"], abs=3e-3)
+    assert cd["density_ratio"]["value"] < 0.96
+    assert {n: x["status"] for n, x in cd.items() if n != "density_ratio"} == {
+        "min_distance_A": "pass", "n_grains": "pass", "orientation_back_deg": "pass",
+        "boundary_removed_frac": "pass"}
+
+
+def test_a_builder_that_removes_too_many_atoms_shows_in_boundary_removed_frac(monkeypatch):
+    desc, intact, _ = _voronoi3d()
+    n_built = len(intact["pos"]) + intact["removed"]
+    real = core.boundary_removals
+
+    def greedy(pos, gid, min_dist):
+        # the real removals plus every 4th atom of the built set
+        return np.union1d(real(pos, gid, min_dist), np.arange(0, len(pos), 4))
+
+    monkeypatch.setattr(core, "boundary_removals", greedy)
+    desc2 = core.make_description({"kind": "voronoi3d", "box_A": [60, 60, 60], "lattice": desc["lattice"],
+                                   "seed": 3, "min_dist_A": 2.0, "grains": 4})
+    b = core.build(desc2)
+    # hand: the removed set is the union of the real cut and every 4th index
+    assert len(b["pos"]) + b["removed"] == n_built
+    assert b["removed"] >= -(-n_built // 4)
+    f = b["boundary_removed_frac"]
+    assert f == pytest.approx(b["removed"] / n_built, abs=1e-15)
+    assert 0.25 <= f < 0.25 + intact["removed"] / n_built + 1e-12
+    c = _checks(core.evaluate(b["pos"], b["grain_id"], desc2, 4), b)
+    assert c["boundary_removed_frac"]["status"] == "fail" and c["boundary_removed_frac"]["value"] > 0.20
+    # the density check adds the removed atoms back, so it hides the loss; this check is needed
+    assert c["density_ratio"]["status"] == "pass"
+
+
+def _window_ratio_by_hand(pos, L, a):
+    """Window-weighted count of atoms in a cube of edge L for fcc with lattice constant a,
+    written out from the rule: w = sin²(pi/2 min(x/r, 1)) per face, r = 3 a/sqrt(2),
+    divided by n0 (L - r)^3 with n0 = 4/a^3."""
+    r = 3 * a / math.sqrt(2)
+    w = np.ones(len(pos))
+    for k in range(3):
+        for t in (pos[:, k] / r, (L - pos[:, k]) / r):
+            w *= np.sin(0.5 * math.pi * np.clip(t, 0, 1)) ** 2
+    return w.sum() / (4 / a ** 3 * (L - r) ** 3)
+
+
+def test_fine_grained_density_check_counts_the_removed_atoms_where_they_were(monkeypatch):
+    # voronoi3d Au, 60 Å box, 200 grains: f about 0.14. The old check value
+    # density_ratio / (1 - f) was about 0.981 (window weights the interior, where the cut
+    # removes more); kept + removed, both window-weighted, must be within 0.01 of 1.
+    lat = core.lattice_from_element("Au", a=A)
+    desc = core.make_description({"kind": "voronoi3d", "box_A": [60, 60, 60], "lattice": lat, "seed": 1,
+                                  "min_dist_A": 2.0, "grains": 200})
+    real, seen = core.boundary_removals, {}
+
+    def capture(pos, gid, min_dist):
+        drop = real(pos, gid, min_dist)
+        seen["removed_pos"] = pos[drop].copy()
+        return drop
+
+    monkeypatch.setattr(core, "boundary_removals", capture)
+    b = core.build(desc)
+    monkeypatch.setattr(core, "boundary_removals", real)
+    d_nn = A / math.sqrt(2)
+
+    def values(pos):
+        # density only: the orientation fit of 200 grains takes 10 s and is tested elsewhere
+        return {"density_ratio": core.density_ratio(pos, desc["box_A"], 4 / A ** 3, d_nn),
+                "min_distance_A": 2.5, "n_grains": 200, "n_grains_requested": 200,
+                "orientation_back_deg": 0.0, "orientation_unmeasured": []}
+
+    v = values(b["pos"])
+    f = b["removed"] / (len(b["pos"]) + b["removed"])
+    assert 0.12 < f < 0.17
+    assert len(seen["removed_pos"]) == b["removed"]
+    kept_hand = _window_ratio_by_hand(b["pos"], 60.0, A)
+    removed_hand = _window_ratio_by_hand(seen["removed_pos"], 60.0, A)
+    assert v["density_ratio"] == pytest.approx(kept_hand, abs=1e-9)
+    assert b["density_ratio_removed"] == pytest.approx(removed_hand, abs=1e-9)
+    old = v["density_ratio"] / (1 - f)
+    assert old == pytest.approx(0.981, abs=0.003)
+    c = _checks(v, b)
+    assert c["density_ratio"]["value"] == pytest.approx(kept_hand + removed_hand, abs=1e-9)
+    assert c["density_ratio"]["value"] == pytest.approx(1.0, abs=0.01)
+    assert c["density_ratio"]["status"] == "pass"
+    assert c["boundary_removed_frac"]["status"] == "warn"          # f > 0.05, as before
+    # every 20th kept atom deleted: the check fails
+    keep = np.ones(len(b["pos"]), bool)
+    keep[::20] = False
+    cd = _checks(values(b["pos"][keep]), b)
+    assert cd["density_ratio"]["status"] == "fail" and cd["density_ratio"]["value"] < 0.97
+
+
+def test_orientation_measurement_does_not_lean_on_the_stated_quaternion():
+    lat, desc, b = _small_layered()
+    # grain 1 stated 30° off about lab x: far outside any matching tolerance around the
+    # stated orientation; the measurement must still find the true orientation
+    q = desc["grains"][1]["quat"]
+    t = math.radians(15.0)
+    desc["grains"][1]["quat"] = list(core.quat_mul([math.cos(t), math.sin(t), 0, 0], q))
+    v = core.evaluate(b["pos"], b["grain_id"], desc, 4)
+    assert v["orientations"]["1"]["misorientation_deg"] == pytest.approx(30.0, abs=1e-3)
+    assert v["orientations"]["0"]["misorientation_deg"] < 1e-4
+    # a grain whose atoms sit at random positions has no lattice: the check must fail
+    pos, gid = b["pos"].copy(), b["grain_id"]
+    m = gid == 3
+    rng = np.random.default_rng(0)
+    pos[m] = pos[m].min(axis=0) + rng.random((int(m.sum()), 3)) * np.ptp(pos[m], axis=0)
+    v = core.evaluate(pos, gid, desc, 4)
+    assert v["orientation_back_deg"] > 0.5
+
+
+def test_symmetry_equivalent_quaternion_is_no_misorientation():
+    lat, desc, b = _small_layered()
+    q = desc["grains"][0]["quat"]
+    # the same crystal described with a 90° rotation about crystal z (a cubic symmetry op)
+    h = math.sqrt(0.5)
+    desc["grains"][0]["quat"] = list(core.quat_mul(q, [h, 0, 0, h]))
+    v = core.evaluate(b["pos"], b["grain_id"], desc, 4)
+    assert v["orientations"]["0"]["misorientation_deg"] < 1e-4
+
+
+def test_assignment_follows_the_nearest_seed_rule_and_layers():
+    lat, desc, b = _small_layered()
+    by_layer = {L["layer"]: L for L in desc["layers"]}
+    seeds = {g["grain_id"]: g["seed_A"] for g in desc["grains"]}
+    for (x, y, z), g, layer in zip(b["pos"], b["grain_id"], b["layer"]):
+        L = by_layer[layer]
+        assert L["z0_A"] - 1e-6 <= z < L["z1_A"]
+        d = [(x - seeds[i][0]) ** 2 + (y - seeds[i][1]) ** 2 for i in L["grains"]]
+        assert L["grains"][int(np.argmin(d))] == g
+
+
+def test_voronoi3d_assignment_is_nearest_seed_in_3d():
+    desc, b, v = _voronoi3d()
+    seeds = np.array([g["seed_A"] for g in desc["grains"]])
+    assert seeds.shape == (4, 3)
+    d = ((b["pos"][:, None, :] - seeds[None, :, :]) ** 2).sum(-1)
+    assert np.array_equal(np.argmin(d, axis=1), b["grain_id"])
+    assert np.all(b["layer"] == 0)
+    assert v["n_grains"] == 4 and v["orientation_back_deg"] < 1e-3 and v["min_distance_A"] >= 2.0 - 1e-3
+
+
+def test_boundary_removal_is_order_independent_and_prefers_low_ids():
+    rng = np.random.default_rng(1)
+    pos = rng.random((400, 3)) * 20
+    gid = rng.integers(0, 4, 400)
+    drop = set(map(tuple, np.round(pos[core.boundary_removals(pos, gid, 1.5)], 9)))
+    perm = rng.permutation(400)
+    drop2 = set(map(tuple, np.round(pos[perm][core.boundary_removals(pos[perm], gid[perm], 1.5)], 9)))
+    assert drop == drop2
+    keep = np.ones(400, bool)
+    keep[core.boundary_removals(pos, gid, 1.5)] = False
+    p, g = pos[keep], gid[keep]
+    d = np.linalg.norm(p[:, None] - p[None], axis=2)
+    close = (d < 1.5) & (g[:, None] != g[None, :])
+    assert not close.any()
+    # grain 0 never loses an atom
+    assert np.all(keep[gid == 0])
+
+
+def test_rebuild_from_grains_json_gives_the_same_atoms():
+    import json
+    lat, desc, b = _small_layered(seed=9)
+    again = core.build(json.loads(json.dumps(desc)))
+    assert np.array_equal(again["pos"], b["pos"]) and np.array_equal(again["grain_id"], b["grain_id"])
+
+
+def test_lmp_writer_round_trip_and_types(tmp_path):
+    pos = np.array([[0.1234567, 1, 2], [3, 4, 5.5], [6.25, 7, 8]])
+    names = ["Au", "Cu"]
+    sp = np.array([1, 0, 1])
+    f = tmp_path / "s.lmp"
+    f.write_text(core.lmp_text(pos, names, sp, [10, 11, 12]), encoding="utf-8")
+    text = f.read_text()
+    assert "3 atoms" in text and "2 atom types" in text and "Atoms # atomic" in text
+    assert "\n1 196.96" in text and "# Au\n2 63.54" in text and text.count("# Cu\n") == 1
+    back = core.read_lmp(f)
+    assert back["id"].tolist() == [1, 2, 3]
+    assert back["type"].tolist() == [2, 1, 2]
+    assert back["species"] == ["Cu", "Au", "Cu"]
+    assert back["pos"] == pytest.approx(pos, abs=1e-6)
+    assert back["box"] == [10, 11, 12]
+
+
+def test_extxyz_reads_back_with_ase(tmp_path):
+    from ase.io import read
+
+    lat, desc, b = _small_layered()
+    f = tmp_path / "s.extxyz"
+    f.write_text(core.extxyz_text(b["pos"], b["species_names"], b["species"], b["grain_id"],
+                                  b["layer"], desc["box_A"]), encoding="utf-8")
+    atoms = read(str(f))
+    assert len(atoms) == len(b["pos"])
+    assert np.abs(atoms.get_positions() - b["pos"]).max() < 1e-6
+    assert atoms.arrays["grain_id"].tolist() == b["grain_id"].tolist()
+    assert atoms.arrays["layer"].tolist() == b["layer"].tolist()
+    assert atoms.cell.lengths() == pytest.approx(desc["box_A"])
+    assert not any(atoms.pbc)
+
+
+def test_tool_errors_are_one_json_line(tmp_path, capsys):
+    import json
+
+    tool = lib.load("tool", "atoms_tool.py")
+    (tmp_path / "bad.cif").write_text("garbage\n", encoding="utf-8")
+    (tmp_path / "empty.extxyz").write_text("", encoding="utf-8")
+    for argv in (["info", str(tmp_path / "bad.cif")], ["info", str(tmp_path / "empty.extxyz")],
+                 ["resolve", json.dumps({"cif": str(tmp_path / "bad.cif")})]):
+        assert tool.main(argv) == 2
+        out = capsys.readouterr().out.strip().splitlines()
+        assert len(out) == 1
+        err = json.loads(out[0])["error"]
+        assert str(tmp_path) in err and err.split(": ", 2)[-1]

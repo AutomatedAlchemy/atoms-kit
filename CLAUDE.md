@@ -1,0 +1,118 @@
+# atoms_kit
+
+`atoms-kit` (alias = skill name) builds atomic structures with a known orientation for
+every grain: a crystal block of an element or from a CIF, one oriented grain, a twist or
+tilt bicrystal, a layered polycrystal (2D Voronoi per layer) and a 3D Voronoi
+polycrystal. Its runs are the input of em-kit (diffraction) and lammps-kit.
+Built 2026-11-13 from the build plan (Stufe 1a). The command list is the skill
+text: `main.py --print-skill`.
+
+## What a new host needs
+
+- The shared python `python3` with
+  numpy, scipy, ase, spglib (engine `atoms-python`; `ATOMS_KIT_PYTHON` overrides it).
+- Optional: cifsearch with its own `.venv` for `from-cif REF` (network). Local CIF paths
+  need nothing else. `ATOMS_KIT_CIFSEARCH` / `ATOMS_KIT_CIFSEARCH_PYTHON` override paths.
+- `main.py doctor` reports engine, packages, disk, cifsearch and skill state.
+  `main.py --install` adds the alias and the skill.
+
+## Layout
+
+| File | Content |
+|---|---|
+| `main.py` | stdlib only. Advertise guard, skill text, argument parsing, `info --at` rule (`grains_at`), cifsearch call, `doctor`. Loads `simrun.py` as `atoms_kit.simrun`. |
+| `simrun.py` | byte copy of `_shared/simrun.py`. Never edit. |
+| `worker.py` | runs in the run folder under atoms-python: builds, writes files, computes check values into `summary.json`. |
+| `atoms_core.py` | numpy core: quaternions, lattices, `fill_region`, Voronoi assignment, boundary removal, orientation measurement, file writers and readers. |
+| `atoms_tool.py` | engine helper outside run folders: `resolve` (lattice), `info FILE`, `convert`. |
+| `data/mg_hcp.cif` | hexagonal Mg test fixture (P6_3/mmc). |
+| `data/zno_wurtzite.cif`, `data/cu_monoclinic.cif` | test fixtures: a polar compound (P6_3mc) and a low-symmetry cell. |
+
+## Contracts (common.md)
+
+- Lab frame: beam along +z, z = 0 entrance surface, Å. Quaternion (w, x, y, z), w >= 0,
+  active crystal -> lab, `r_lab = R(q) r_crystal`.
+- Lattice cell rows a1, a2, a3 in lower-triangular form (a1 along x). Crystal position
+  `(n + b) @ cell`; lab position `R(q) @ that + origin_A`.
+- Outputs per run (roles): `structure_extxyz` (species, pos, grain_id, layer; cell = box,
+  pbc F), `structure_lmp` (atom_style atomic, id = extxyz index + 1, types alphabetical,
+  Masses), `grains_json` (version 1, plus `origin_A` per grain, enough to rebuild),
+  `truth_json` (phases also carry `cell_A`, `basis_frac`, `species` and
+  `crystal_frame: a1_along_x_a2_in_xy`). `--no-lmp` drops `structure.lmp`.
+- `lattice.element` is null for a lattice with more than one species; `lattice.formula`
+  holds the formula.
+- Assignment: nearest seed in xy per layer (`single`, `bicrystal`, `layered`) or in 3D
+  (`voronoi3d`). Ties go to the lower index. `info --at` uses the same rule; for
+  voronoi3d it splits the beam line into z segments.
+- Random numbers: orientations from `default_rng(seed)` as common.md says (grain_id
+  order), seeds from `default_rng([seed, 0])`, lattice origins from `[seed, 2]`. Same
+  seed -> byte-identical files.
+- `--zone` without `--x`: the shortest lattice direction normal to the zone, ties to
+  fewer non-zero indices, then larger h, k, l. An `--x` not normal to the zone is
+  projected; result.json `x_axis` gives the direction along lab x and `projected`.
+
+## How a build works
+
+1. `make_description` turns the job parameters into grains.json (seeds, quats, origins).
+2. `build`: per grain, `voronoi_bbox` (linear programs over the cell's half-spaces)
+   bounds the enumeration; `fill_region` enumerates lattice points over the
+   parallelepiped of that box in crystal coordinates, rotates them and keeps the points
+   in the grain's cell and layer slab (half-open `[lo, hi)`).
+3. `boundary_removals`: pairs of different grains closer than min_dist (cKDTree); grains
+   in ascending id, an atom goes when a kept atom of a lower id is too close.
+4. Sort by grain_id, z, y, x; write with 7 decimals; then the checks.
+
+## Checks
+
+`min_distance_A` (>= min_dist - 1e-3), `density_ratio` (0.97-1.01, warn < 0.985),
+`n_grains` (= requested), `orientation_back_deg` (<= 0.5); with more than one grain also
+`boundary_removed_frac` (warn > 0.05, fail > 0.20).
+
+- Density: each atom weighted by a sin² window that rises over 3 d_nn from every box
+  face (`atoms_core.density_ratio`), divided by n0 times the window's integral. The
+  plain N/(n0 V) is in result.json as `density_ratio_plain`; it is biased by up to d/L
+  per axis because the lattice starts at the box corner.
+- More than one grain: `build` counts the atoms the boundary cut removes;
+  `boundary_removed_frac` = removed / (kept + removed) (1.7-2.5 % for the skill's
+  polycrystals with the 2.0 Å cut; it grows as grains get smaller) and counts the removed
+  atoms with the same window (`density_ratio_removed`). `collect_build` checks
+  `density_ratio + density_ratio_removed` against the density limits and keeps the
+  kept-atom value as `density_ratio_uncorrected`. A summary.json without
+  `density_ratio_removed` falls back to `density_ratio / (1 - boundary_removed_frac)`,
+  which runs low by up to about 3 % for small grains; the note says so. Missing atoms
+  still fail the density check; a builder that removes too many shows in
+  `boundary_removed_frac`. One grain: no correction, no fifth check.
+- Orientation, measured without the stated quaternion: neighbour vectors carry a
+  species-pair label. `index_rotation` pairs two measured vectors with crystal pairs of
+  equal label, length and angle, scores each candidate rotation, refines the best 12
+  (Kabsch) and keeps the one with most matched vectors and the smallest residual. The
+  misorientation to the stated quaternion is taken over the proper rotations that leave
+  the labelled vector set unchanged (`vector_set_rotations`). A grain with atoms but no
+  measurement counts as 180°.
+
+## Limits
+
+- Above 5 million atoms the builders need `--yes`. 0.7 million atoms take about 8 s
+  (indicative, one thread).
+- The density window needs room: for box edges below about 10 Å its error reaches
+  several %. Atoms within 3 d_nn of a face count less, so damage there shows less.
+- `convert` keeps grain_id and layer only in extxyz. Non-orthogonal cells go to CIF and
+  POSCAR only.
+- Out of scope: twin, bend, strain, stack, crop, from-truth, relaxation (Stufe 1b adds a
+  deck to `data/`), remote hosts.
+
+## Tests
+
+```bash
+python3 -m pytest -q atoms_kit
+ATOMS_KIT_SLOW=1 ... -k slow -s      # the 3 polycrystals of the skill text, every check pass
+```
+
+`test_atoms_kit_main.py` runs without numpy; `_core` and `_runs` skip without numpy,
+scipy, ase or spglib. Runs in tests go to `tmp_path` (`ATOMS_KIT_RUNS`,
+`ATOMS_KIT_MIN_FREE_GB=0`). `_runs` builds each structure once: when collection ends
+and a selected test uses `shared` (hook in `tests/conftest.py`), a background thread
+starts all CLI builds (`BUILDS`, 3 processes at a time, own temporary folder, removed
+at exit; builds still running at exit or after 600 s are killed) while the core tests
+run; the `shared` fixture waits for them. A new run test adds its build to `BUILDS` and
+reads it with `get`.

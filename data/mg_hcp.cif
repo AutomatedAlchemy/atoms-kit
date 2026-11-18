@@ -1,0 +1,20 @@
+# Test fixture written for atoms-kit: hexagonal Mg (hcp), P 63/m m c.
+# Lattice constants a = 3.2094 Å, c = 5.2105 Å (handbook values for Mg at room temperature).
+data_Mg_hcp
+_chemical_formula_sum 'Mg'
+_cell_length_a 3.2094
+_cell_length_b 3.2094
+_cell_length_c 5.2105
+_cell_angle_alpha 90
+_cell_angle_beta 90
+_cell_angle_gamma 120
+_symmetry_space_group_name_H-M 'P 63/m m c'
+_space_group_IT_number 194
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+_atom_site_occupancy
+Mg1 Mg 0.33333333 0.66666667 0.25 1.0
