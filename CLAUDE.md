@@ -104,6 +104,9 @@ The command list is the skill text: `main.py --print-skill`.
 
 ## Tests
 
+The renderer for the README demo is `examples/render_readme_demo.py` (needs matplotlib, ffmpeg).
+
+
 ```bash
 python3 -m pytest -q -p no:cacheprovider
 ATOMS_KIT_SLOW=1 ... -k slow -s      # the 3 polycrystals of the skill text, every check pass
