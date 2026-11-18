@@ -31,7 +31,7 @@ METADATA = {
     "desktop_file": "atoms-kit.desktop",
     "icon": "applications-science",
     "desc": "Atomic structures with a known orientation for every grain: crystal blocks from an "
-            "element or a CIF, oriented single crystals, twist/tilt bicrystals, layered and 3D "
+            "element or a CIF, oriented single crystals, tilt/twist bicrystals, layered and 3D "
             "Voronoi polycrystals; writes extxyz with grain_id/layer, LAMMPS data, grains.json and "
             "truth.json, and checks distances, density and each grain's orientation.",
     "terminal": True,
@@ -45,7 +45,7 @@ CMD = "atoms-kit"
 
 SKILL_MD_CONTENT = f'''---
 name: {SKILL_NAME}
-description: Build atomic structures with a known orientation for every grain - a crystal block of an element (fcc, bcc, hcp, diamond) or from a CIF file (also fetched by reference through cifsearch), one grain in a given orientation (quaternion, zone axis along the beam, rotation about z), a twist or tilt bicrystal, a layered polycrystal (2D Voronoi grains per layer, the em-kit specimen with a scan grid) or a 3D Voronoi polycrystal. Writes structure.extxyz (grain_id and layer per atom), a LAMMPS data file, grains.json and truth.json, and checks the smallest distance, the density, the grain count and each grain's orientation measured back from the atoms. Also reports which grains lie under a beam position and converts between extxyz, LAMMPS data, CIF, POSCAR and xyz. Use when the user asks "build a gold polycrystal", "make a bicrystal with a 2 degree twist", "Au along [112]", "a specimen for em-kit", "which grain is under this scan position", "convert this extxyz to LAMMPS data"; German "Polykristall bauen", "Bikristall mit 2 Grad Verdrehung", "Gold in [112]-Orientierung", "Probe für em-kit bauen", "welches Korn liegt unter diesem Rasterpunkt", "Struktur in LAMMPS-Daten umwandeln". NOT for relaxing structures or MD (lammps-kit), NOT for diffraction (em-kit), NOT for finding a CIF (cifsearch).
+description: Build atomic structures with a known orientation for every grain - a crystal block of an element (fcc, bcc, hcp, diamond) or from a CIF file (also fetched by reference through cifsearch), one grain in a given orientation (quaternion, zone axis along the beam, rotation about z), a twist or tilt bicrystal, a layered polycrystal (2D Voronoi grains per layer, the em-kit specimen with a scan grid) or a 3D Voronoi polycrystal. Writes structure.extxyz (grain_id and layer per atom), a LAMMPS data file, grains.json and truth.json, and checks the smallest distance, the density, the grain count and each grain's orientation measured back from the atoms. Also reports which grains lie under a beam position and converts between extxyz, LAMMPS data, CIF, POSCAR and xyz. Use when the user asks "build a gold polycrystal", "make a bicrystal with a 2 degree tilt", "Au along [112]", "a specimen for em-kit", "which grain is under this scan position", "convert this extxyz to LAMMPS data"; German "Polykristall bauen", "Bikristall mit 2 Grad Verdrehung", "Gold in [112]-Orientierung", "Probe für em-kit bauen", "welches Korn liegt unter diesem Rasterpunkt", "Struktur in LAMMPS-Daten umwandeln". NOT for relaxing structures or MD (lammps-kit), NOT for diffraction (em-kit), NOT for finding a CIF (cifsearch).
 ---
 
 # atoms-kit - atomic structures with known grain orientations
@@ -69,8 +69,8 @@ surface. A quaternion is (w, x, y, z), crystal -> lab, w >= 0.
 {CMD} orient --element Au --rotate-z 17 --box 40 40 20.4
 {CMD} orient --element Au --quat 0.9659258 0 0.2588190 0 --box 40 40.8 40
 {CMD} orient --from last --zone 1 1 0 --x 0 0 1 --box 40.79 40.38 40.38
-{CMD} bicrystal --element Au --box 224 224 100 --theta 2 --axis twist --seed 1
-{CMD} bicrystal --element Au --box 122.38 61.2 61.19 --theta 10 --axis tilt --quat0 1 0 0 0
+{CMD} bicrystal --element Au --box 224 224 100 --theta 2 --axis z --seed 1
+{CMD} bicrystal --element Au --box 122.38 61.2 61.19 --theta 10 --axis x --quat0 1 0 0 0
 {CMD} polycrystal --mode layered --element Au --layers 2 --thickness-nm 10 --grains 12 --scan 16x16 --step 10 --margin 48 --seed 1
 {CMD} polycrystal --mode layered --element Au --layers 3 --thickness-nm 5 8 5 --grains 6 --side 150 --seed 2
 {CMD} polycrystal --mode voronoi3d --element Au --box 100 100 100 --grains 8 --seed 1
@@ -109,7 +109,11 @@ the result says which value was used. `--structure fcc|bcc|hcp|diamond`, `--c` f
   moves the lattice origin (default 0 0 0).
   The lattice comes from `--element`, `--cif PATH` or `--from RUN` (an atoms-kit run).
 - `bicrystal`: grain 0 left of x = `--boundary-x` (default Lx/2) with q0, grain 1 right
-  with q1 = q_rot ∘ q0, q_rot = θ about lab z (twist) or lab x (tilt). q0 is
+  with q1 = q_rot ∘ q0, q_rot = θ about lab `--axis`. The boundary plane is
+  normal to x. `--axis z` (the beam, in the plane) makes a tilt boundary, seen edge-on.
+  `--axis x` (the plane normal) makes a twist boundary. The old names `twist`/`tilt`
+  are refused. grains.json records `axis`, `rotation_axis_lab`, `boundary_normal` and
+  `boundary_type`; truth.json has a `boundary` block. q0 is
   `--quat0`, else random from `--seed` (default 0). The seed also sets the lattice shifts.
 - `polycrystal --mode layered`: `--layers L`, `--thickness-nm` one value for all
   layers or one per layer, `--grains N` per layer, `--side A` or `--box LX LY`.
@@ -532,6 +536,14 @@ def cmd_orient(args) -> int:
     if hasattr(args, "cif_path"):
         del args.cif_path
     return run_build(args, "orient", params, inputs=inputs)
+
+
+def _bicrystal_axis(text: str) -> str:
+    if text in ("twist", "tilt"):
+        raise argparse.ArgumentTypeError(
+            f"{text!r} is no longer accepted: name the lab axis, z (tilt boundary, rotation about "
+            "the beam) or x (twist boundary, rotation about the boundary normal)")
+    return text
 
 
 def cmd_bicrystal(args) -> int:
@@ -1150,10 +1162,13 @@ def build_parser() -> argparse.ArgumentParser:
     _builder_options(p)
     p.set_defaults(func=cmd_orient)
 
-    p = sub.add_parser("bicrystal", help="one layer, two grains: twist about z or tilt about x")
+    p = sub.add_parser("bicrystal", help="one layer, two grains: rotation about z (tilt boundary) or x (twist boundary)")
     p.add_argument("--box", type=float, nargs=3, required=True, metavar=("LX", "LY", "LZ"))
     p.add_argument("--theta", type=float, required=True, metavar="DEG", help="rotation of grain 1 against grain 0")
-    p.add_argument("--axis", choices=["twist", "tilt"], required=True, help="twist: lab z; tilt: lab x")
+    p.add_argument("--axis", type=_bicrystal_axis, choices=["z", "x"], required=True,
+                   help="rotation axis in the lab frame. The boundary plane is normal to x. "
+                        "z = the beam, in the plane: a tilt boundary seen edge-on. "
+                        "x = the plane normal: a twist boundary")
     p.add_argument("--quat0", type=float, nargs=4, metavar=("W", "X", "Y", "Z"),
                    help="orientation of grain 0 (default: random from --seed)")
     p.add_argument("--seed", type=int, default=0, help="random q0 and lattice shifts (default 0)")

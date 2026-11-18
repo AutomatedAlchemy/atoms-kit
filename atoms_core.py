@@ -32,6 +32,11 @@ UNMEASURED_DEG = 180.0         # orientation_back_deg when a grain with atoms ca
 STRUCTURES = ("fcc", "bcc", "hcp", "diamond")
 DESC_VERSION = 1
 
+# bicrystal rotation axis in the lab frame -> (unit vector, boundary type). The boundary
+# plane is normal to x. A rotation axis in that plane (z, the beam) makes a tilt boundary;
+# the axis along the plane normal (x) makes a twist boundary.
+BICRYSTAL_AXES = {"z": ([0.0, 0.0, 1.0], "tilt"), "x": ([1.0, 0.0, 0.0], "twist")}
+
 
 # ── quaternions ────────────────────────────────────────────────────────────
 
@@ -585,7 +590,9 @@ def make_description(p: dict) -> dict:
         layers.append({"layer": 0, "z0_A": 0.0, "z1_A": box[2], "grains": [0]})
     elif kind == "bicrystal":
         q0 = quat_normalise(p["quat0"]) if p.get("quat0") else random_quats(s, 1)[0]
-        axis = {"twist": [0.0, 0.0, 1.0], "tilt": [1.0, 0.0, 0.0]}[p["axis"]]
+        if p["axis"] not in BICRYSTAL_AXES:
+            raise ValueError(f"bicrystal axis {p['axis']!r}: use 'z' or 'x'")
+        axis, boundary_type = BICRYSTAL_AXES[p["axis"]]
         qrot = axis_quat(axis, float(p["theta_deg"]))
         q1 = quat_mul(qrot, q0)
         bx = float(p.get("boundary_x_A") if p.get("boundary_x_A") is not None else box[0] / 2)
@@ -602,6 +609,9 @@ def make_description(p: dict) -> dict:
         desc["boundary_x_A"] = bx
         desc["theta_deg"] = float(p["theta_deg"])
         desc["axis"] = p["axis"]
+        desc["rotation_axis_lab"] = list(axis)
+        desc["boundary_normal"] = [1.0, 0.0, 0.0]
+        desc["boundary_type"] = boundary_type
     elif kind == "layered":
         L = int(p["layers"])
         n = int(p["grains"])

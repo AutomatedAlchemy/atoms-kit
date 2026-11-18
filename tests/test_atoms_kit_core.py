@@ -466,3 +466,16 @@ def test_tool_errors_are_one_json_line(tmp_path, capsys):
         assert len(out) == 1
         err = json.loads(out[0])["error"]
         assert str(tmp_path) in err and err.split(": ", 2)[-1]
+
+
+def test_bicrystal_axis_names_the_boundary_type():
+    lat = core.lattice_from_element("Au", a=A)
+    for axis, vec, kind in (("z", [0, 0, 1], "tilt"), ("x", [1, 0, 0], "twist")):
+        d = core.make_description({"kind": "bicrystal", "box_A": [50, 50, 20], "lattice": lat, "seed": 1,
+                                   "min_dist_A": 2.0, "quat0": [1, 0, 0, 0], "theta_deg": 8.0, "axis": axis})
+        assert d["rotation_axis_lab"] == vec and d["boundary_normal"] == [1, 0, 0] and d["boundary_type"] == kind
+        # a twist axis is parallel to the boundary normal, a tilt axis is normal to it
+        assert (abs(np.dot(vec, d["boundary_normal"])) == 1) == (kind == "twist")
+    with pytest.raises(ValueError):
+        core.make_description({"kind": "bicrystal", "box_A": [50, 50, 20], "lattice": lat, "seed": 1,
+                               "min_dist_A": 2.0, "theta_deg": 8.0, "axis": "twist"})

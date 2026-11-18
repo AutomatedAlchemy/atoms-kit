@@ -100,8 +100,11 @@ def test_parse_builders(m):
     with pytest.raises(SystemExit):
         p.parse_args(["bulk", "--element", "Au", "--size", "1", "1", "1", "--box", "1", "1", "1"])
     a = p.parse_args(["bicrystal", "--element", "Au", "--box", "224", "224", "100", "--theta", "2",
-                      "--axis", "tilt", "--quat0", "1", "0", "0", "0", "--boundary-x", "100"])
-    assert a.axis == "tilt" and a.quat0 == [1, 0, 0, 0] and a.seed == 0 and a.boundary_x == 100
+                      "--axis", "x", "--quat0", "1", "0", "0", "0", "--boundary-x", "100"])
+    assert a.axis == "x" and a.quat0 == [1, 0, 0, 0] and a.seed == 0 and a.boundary_x == 100
+    for old in ("twist", "tilt"):
+        with pytest.raises(SystemExit):
+            p.parse_args(["bicrystal", "--element", "Au", "--box", "1", "1", "1", "--theta", "2", "--axis", old])
     a = p.parse_args(["polycrystal", "--mode", "layered", "--element", "Au", "--layers", "2",
                       "--thickness-nm", "10", "12", "--grains", "12", "--scan", "16x16", "--seed", "3"])
     assert a.thickness_nm == [10, 12] and a.step == 10 and a.margin == 48
@@ -318,8 +321,8 @@ def test_info_at_on_a_run_folder(m, tmp_path, monkeypatch, capsys):
     (["orient", "--from", "last", "--a", "4", "--zone", "0", "0", "1", "--box", "20", "20", "20"], "--a applies"),
     (["orient", "--cif", "x.cif", "--structure", "fcc", "--zone", "0", "0", "1", "--box", "20", "20", "20"],
      "--structure applies"),
-    (["bicrystal", "--element", "Au", "--box", "20", "20", "20", "--theta", "nan", "--axis", "twist"], "--theta"),
-    (["bicrystal", "--element", "Au", "--box", "20", "20", "20", "--theta", "1", "--axis", "twist",
+    (["bicrystal", "--element", "Au", "--box", "20", "20", "20", "--theta", "nan", "--axis", "z"], "--theta"),
+    (["bicrystal", "--element", "Au", "--box", "20", "20", "20", "--theta", "1", "--axis", "z",
       "--quat0", "0", "0", "0", "0"], "--quat0 0 0 0 0"),
     (["bulk", "--element", "Au", "--box", "inf", "10", "10"], "--box"),
     (["bulk", "--element", "Au", "--a", "0", "--box", "10", "10", "10"], "--a 0"),

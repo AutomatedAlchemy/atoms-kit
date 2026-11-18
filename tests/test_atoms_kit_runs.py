@@ -56,7 +56,7 @@ BUILDS = {
     "bulk4": ("chain", ["bulk", "--element", "Au", "--a", "4.0", "--size", "2", "2", "2"], None),
     "voronoi3d": ("main", list(VORONOI), None),
     "bicrystal": ("main", ["bicrystal", "--element", "Au", "--box", str(2 * BX), "61.2", "40.8", "--theta", "10",
-                           "--axis", "twist", "--quat0", "1", "0", "0", "0"], None),
+                           "--axis", "z", "--quat0", "1", "0", "0", "0"], None),
     "rot17": ("main", ["orient", "--element", "Au", "--a", "4.08", "--rotate-z", "17", "--box", "40", "40", "20.4"],
               None),
     "zone112": ("main", ["orient", "--element", "Au", "--zone", "1", "1", "2", "--box", *map(str, BOX_112)], None),
@@ -335,7 +335,7 @@ def test_any_box_edge_passes_and_cif_name_with_spaces(shared):
     assert ph["species"] == ["Mg", "Mg"] and len(ph["basis_frac"]) == 2
 
 
-def test_bicrystal_twist_10(shared):
+def test_bicrystal_tilt_z_10(shared):
     bx = BX
     r = get(shared, "bicrystal")
     assert_all_pass(r, multi=True)
@@ -363,6 +363,11 @@ def test_bicrystal_twist_10(shared):
     truth = json.loads((run_dir(r) / "truth.json").read_text())
     assert [g["grain_id"] for g in truth["grains"]] == [0, 1]
     assert truth["grains"][1]["quat"] == pytest.approx([math.cos(math.radians(5)), 0, 0, math.sin(math.radians(5))], abs=1e-9)
+    # rotation about z lies in the boundary plane (normal x): a tilt boundary
+    grains = json.loads((run_dir(r) / "grains.json").read_text())
+    assert grains["axis"] == "z" and grains["rotation_axis_lab"] == [0, 0, 1]
+    assert grains["boundary_normal"] == [1, 0, 0] and grains["boundary_type"] == "tilt"
+    assert truth["boundary"]["boundary_type"] == "tilt" and truth["boundary"]["rotation_axis_lab"] == [0, 0, 1]
 
 
 def test_layered_rule_info_and_determinism(shared, env, monkeypatch):

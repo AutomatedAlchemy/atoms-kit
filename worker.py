@@ -40,9 +40,13 @@ def truth_of(desc, lat, built, p):
         grains.append({"grain_id": g["grain_id"], "phase_id": 0, "quat": g["quat"],
                        "layer": g["layer"], "z_range_A": z_range, "seed_A": g["seed_A"],
                        "n_atoms": g["n_atoms"]})
-    return {"version": 1, "beam": [0, 0, 1], "frame": "crystal_to_lab", "quat_order": "wxyz",
-            "phases": phases, "grains": grains, "seed": desc.get("seed"),
-            "builder": p["builder"], "args": p.get("args", {})}
+    truth = {"version": 1, "beam": [0, 0, 1], "frame": "crystal_to_lab", "quat_order": "wxyz",
+             "phases": phases, "grains": grains, "seed": desc.get("seed"),
+             "builder": p["builder"], "args": p.get("args", {})}
+    if desc["kind"] == "bicrystal":
+        truth["boundary"] = {k: desc[k] for k in ("boundary_type", "boundary_normal", "boundary_x_A",
+                                                  "rotation_axis_lab", "theta_deg")}
+    return truth
 
 
 def main():
