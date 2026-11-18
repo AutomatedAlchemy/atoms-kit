@@ -1,26 +1,27 @@
 # atoms-kit
 
 Builds atomic structures in which the orientation of every grain is known: a crystal
-block of an element or from a CIF file, one oriented grain, a twist or tilt bicrystal,
+block of an element or from a CIF file, one oriented grain, a tilt or twist bicrystal,
 a layered polycrystal (2D Voronoi per layer) and a 3D Voronoi polycrystal. Each run
 writes the structure (`extxyz`, LAMMPS data) together with `grains.json` and
 `truth.json`, so a later simulation or evaluation can be checked against the answer.
 
 ## Example
 
-[![A 3D Voronoi polycrystal turning once, then a twist bicrystal panning, atoms coloured by grain_id. Click for the video.](docs/readme_demo.gif)](docs/readme_demo.mp4)
+[![A 3D Voronoi polycrystal turning once, then a tilt bicrystal panning, atoms coloured by grain_id. Click for the video.](docs/readme_demo.gif)](docs/readme_demo.mp4)
 
 The GIF (10 s, loops) shows two structures the kit built, drawn from their `structure.extxyz`
 with atoms coloured by `grain_id`: an 8-grain gold polycrystal with 29,311 atoms, then a gold
-twist bicrystal with 14,934 atoms. Click it for the same video as MP4
+tilt bicrystal (8 degrees about the beam axis z, boundary plane normal to x) with 14,934 atoms. Click it for the same video as MP4
 ([docs/readme_demo.mp4](docs/readme_demo.mp4)). Both runs passed all their checks.
 
 ```bash
 atoms-kit polycrystal --mode voronoi3d --element Au --box 80 80 80 --grains 8 --seed 3 --name demo-poly
-atoms-kit bicrystal --element Au --box 80 80 40 --theta 8 --axis twist --seed 1 --name demo-twist
-# the renderer needs matplotlib and ffmpeg; RUNS is the runs folder (default ~/atoms-kit/runs)
+atoms-kit bicrystal --element Au --box 80 80 40 --theta 8 --axis z --seed 1 --name demo-tilt
+# the renderer needs matplotlib (installed below into the engine venv) and ffmpeg;
+# RUNS is the runs folder (default ~/atoms-kit/runs)
 ~/.local/share/atoms-kit/venv/bin/python -m pip install matplotlib
-~/.local/share/atoms-kit/venv/bin/python examples/render_readme_demo.py RUNS/demo-poly-1 RUNS/demo-twist-1
+~/.local/share/atoms-kit/venv/bin/python examples/render_readme_demo.py RUNS/demo-poly-1 RUNS/demo-tilt-1
 ```
 
 ## Install
@@ -46,7 +47,7 @@ A local CIF path needs neither.
 
 ```bash
 atoms-kit bulk --element Cu --size 4 4 4
-atoms-kit bicrystal --help
+atoms-kit bicrystal --help         # --axis z: tilt boundary, --axis x: twist boundary
 atoms-kit polycrystal --help
 atoms-kit info last --at 5 5       # which grain lies under a beam position
 atoms-kit doctor                   # engine python, packages, disk

@@ -6,8 +6,8 @@ and docs/readme_demo.gif with ffmpeg.
 
 Needs matplotlib, numpy and ffmpeg. Run it with the engine python:
   ~/.local/share/atoms-kit/venv/bin/python -m pip install matplotlib
-  ~/.local/share/atoms-kit/venv/bin/python examples/render_readme_demo.py POLY_RUN TWIST_RUN
-POLY_RUN and TWIST_RUN are run folders (each holds structure.extxyz).
+  ~/.local/share/atoms-kit/venv/bin/python examples/render_readme_demo.py POLY_RUN BICRYSTAL_RUN
+POLY_RUN and BICRYSTAL_RUN are run folders (each holds structure.extxyz).
 """
 import argparse
 import json
@@ -114,7 +114,7 @@ def ffmpeg(*argv):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("poly_run", type=Path)
-    ap.add_argument("twist_run", type=Path)
+    ap.add_argument("bicrystal_run", type=Path)
     ap.add_argument("--frames-dir", type=Path, help="keep the PNG frames here (default: temporary)")
     ap.add_argument("--docs", type=Path, default=Path(__file__).resolve().parent.parent / "docs",
                     help="where readme_demo.mp4 and readme_demo.gif go (default: docs/ of the kit)")
@@ -124,8 +124,8 @@ def main():
     for run, title, command, elev, sweep in (
         (args.poly_run, "3D Voronoi polycrystal, coloured by grain_id",
          "atoms-kit polycrystal --mode voronoi3d --element Au --box 80 80 80 --grains 8 --seed 3", 18, None),
-        (args.twist_run, "Twist bicrystal, 8 degrees about z",
-         "atoms-kit bicrystal --element Au --box 80 80 40 --theta 8 --axis twist --seed 1", 24, 40),
+        (args.bicrystal_run, "Tilt bicrystal, 8 degrees about z (the beam)",
+         "atoms-kit bicrystal --element Au --box 80 80 40 --theta 8 --axis z --seed 1", 24, 40),
     ):
         pos, gid, box = read_extxyz(run / "structure.extxyz")
         n_grains = len(set(gid.tolist()))

@@ -1,8 +1,8 @@
 # atoms_kit
 
 `atoms-kit` (alias = skill name) builds atomic structures with a known orientation for
-every grain: a crystal block of an element or from a CIF, one oriented grain, a twist or
-tilt bicrystal, a layered polycrystal (2D Voronoi per layer) and a 3D Voronoi
+every grain: a crystal block of an element or from a CIF, one oriented grain, a tilt or
+twist bicrystal, a layered polycrystal (2D Voronoi per layer) and a 3D Voronoi
 polycrystal. Its runs are the input of em-kit (diffraction) and lammps-kit.
 The command list is the skill text: `main.py --print-skill`.
 
@@ -43,6 +43,11 @@ The command list is the skill text: `main.py --print-skill`.
   `crystal_frame: a1_along_x_a2_in_xy`). `--no-lmp` drops `structure.lmp`.
 - `lattice.element` is null for a lattice with more than one species; `lattice.formula`
   holds the formula.
+- Bicrystal: the boundary plane is normal to x. `--axis` names the lab rotation axis:
+  `z` (the beam, in the plane) is a tilt boundary, `x` (the plane normal) a twist
+  boundary. grains.json has `axis`, `rotation_axis_lab`, `boundary_normal`,
+  `boundary_type`; truth.json has a `boundary` block. `twist`/`tilt` as option values are
+  refused (before 2026-11-18 they meant z and x, the wrong way round).
 - Assignment: nearest seed in xy per layer (`single`, `bicrystal`, `layered`) or in 3D
   (`voronoi3d`). Ties go to the lower index. `info --at` uses the same rule; for
   voronoi3d it splits the beam line into z segments.
