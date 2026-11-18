@@ -11,9 +11,10 @@ everything kit-specific comes in through a Kit object.
 Contract in short
 -----------------
 - A run is a folder <runs_root>/<stem>-N. runs_root is env <PREFIX>_RUNS, else
-  ~/<kit name>/runs, and it must not lie inside the sync folder. <stem> is the calculation
-  name or --name (A-Za-z0-9._-, first character a letter, digit or '_'). N is the next
-  free integer; the folder is created with mkdir, so two prepares at the same moment
+  ~/<kit name>/runs. It must not lie in a synced folder: a folder with a Syncthing marker
+  (.stfolder) in it or a parent, or inside a folder named in SIMRUN_REFUSE_ROOTS
+  (os.pathsep-separated). <stem> is the calculation name or --name (A-Za-z0-9._-, first
+  character a letter, digit or '_'). N is the next free integer; the folder is created with mkdir, so two prepares at the same moment
   get different N.
 - The folder holds job.json, run.sh, STATUS, pid, run.out, one log per step, inputs/,
   tmp/ (TMPDIR for the steps, emptied when the run is done), a copy of simrun.py, the
@@ -171,10 +172,6 @@ def env_prefix_for(kit_name: str) -> str:
     return re.sub(r"[^A-Za-z0-9]", "_", kit_name).upper()
 
 
-def synced_root() -> Path:
-    return Path.home() / "Sync"
-
-
 def _is_inside(path: Path, parent: Path) -> bool:
     try:
         path.resolve().relative_to(parent.resolve())
@@ -183,12 +180,31 @@ def _is_inside(path: Path, parent: Path) -> bool:
         return False
 
 
+def sync_reason(path) -> str:
+    """Why path lies in a synced folder, or "" when it does not.
+
+    A folder is synced when it or one of its parents holds a Syncthing marker (.stfolder),
+    or when it lies inside a folder listed in SIMRUN_REFUSE_ROOTS (folders separated by
+    os.pathsep; for sync tools that leave no marker). Symbolic links are resolved first."""
+    real = Path(path).expanduser().resolve()
+    for folder in (real, *real.parents):
+        try:
+            if (folder / ".stfolder").exists():
+                return f"{folder} holds a Syncthing marker (.stfolder)"
+        except OSError:
+            continue
+    for item in os.environ.get("SIMRUN_REFUSE_ROOTS", "").split(os.pathsep):
+        if item.strip() and _is_inside(real, Path(item.strip()).expanduser()):
+            return f"{item.strip()} is listed in SIMRUN_REFUSE_ROOTS"
+    return ""
+
+
 def _refuse_synced(path, what="run folder") -> None:
-    """Raise when path lies inside the sync folder (Syncthing copies that tree to every host)."""
-    if _is_inside(Path(path).expanduser(), synced_root()):
-        raise SimrunError(f"the {what} {path} is inside {synced_root()}, which Syncthing copies "
-                          f"to every host; run output must stay outside it. Copy the run folder "
-                          f"out of {synced_root()} first.")
+    """Raise when path lies in a synced folder (a sync tool would copy half-written files)."""
+    reason = sync_reason(path)
+    if reason:
+        raise SimrunError(f"the {what} {path} is in a synced folder ({reason}); run output "
+                          f"must stay outside it. Copy the run folder to another place first.")
 
 
 def say(args, text: str) -> None:
@@ -515,13 +531,14 @@ class Kit:
 
 
 def checked_runs_root(kit: Kit, root=None) -> Path:
-    """The runs root to write into; refuses one inside the sync folder."""
+    """The runs root to write into; refuses one in a synced folder."""
     root = Path(root).expanduser() if root else kit.runs_root()
-    if _is_inside(root, synced_root()):
+    reason = sync_reason(root)
+    if reason:
         raise SimrunError(
-            f"the runs folder {root} is inside {synced_root()}, which Syncthing copies to every "
-            f"host; run output must stay outside it. Set {kit.env_prefix}_RUNS to a folder "
-            f"outside, for example: export {kit.env_prefix}_RUNS=~/{kit.name}/runs")
+            f"the runs folder {root} is in a synced folder ({reason}); run output must stay "
+            f"outside it. Set {kit.env_prefix}_RUNS to a folder outside, for example: "
+            f"export {kit.env_prefix}_RUNS=~/{kit.name}/runs")
     return root
 
 
