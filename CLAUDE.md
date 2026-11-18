@@ -21,7 +21,7 @@ text: `main.py --print-skill`.
 | File | Content |
 |---|---|
 | `main.py` | stdlib only. Advertise guard, skill text, argument parsing, `info --at` rule (`grains_at`), cifsearch call, `doctor`. Loads `simrun.py` as `atoms_kit.simrun`. |
-| `simrun.py` | byte copy of `_shared/simrun.py`. Never edit. |
+| `simrun.py` | byte copy of `../simrun/simrun.py`. Never edit. |
 | `worker.py` | runs in the run folder under atoms-python: builds, writes files, computes check values into `summary.json`. |
 | `atoms_core.py` | numpy core: quaternions, lattices, `fill_region`, Voronoi assignment, boundary removal, orientation measurement, file writers and readers. |
 | `atoms_tool.py` | engine helper outside run folders: `resolve` (lattice), `info FILE`, `convert`. |

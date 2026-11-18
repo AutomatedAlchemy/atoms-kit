@@ -10,7 +10,7 @@ writes the structure (`extxyz`, LAMMPS data) together with `grains.json` and
 python3 main.py bulk --element Cu --size 4 4 4
 python3 main.py bicrystal --help
 python3 main.py polycrystal --help
-python3 main.py info RUN --at X Y        # which grain lies under a beam position
+python3 main.py info last --at 5 5       # which grain lies under a beam position
 python3 main.py doctor                   # engine python, packages, disk
 python3 main.py --print-skill            # the full command list
 ```
