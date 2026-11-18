@@ -116,7 +116,8 @@ def main():
     ap.add_argument("poly_run", type=Path)
     ap.add_argument("twist_run", type=Path)
     ap.add_argument("--frames-dir", type=Path, help="keep the PNG frames here (default: temporary)")
-    ap.add_argument("--docs", type=Path, default=Path(__file__).resolve().parent.parent / "docs")
+    ap.add_argument("--docs", type=Path, default=Path(__file__).resolve().parent.parent / "docs",
+                    help="where readme_demo.mp4 and readme_demo.gif go (default: docs/ of the kit)")
     args = ap.parse_args()
     args.docs.mkdir(exist_ok=True)
     scenes = []
