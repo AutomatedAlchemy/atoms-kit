@@ -1,0 +1,6 @@
+# Installed into the tool-owned venv by `atoms-kit setup-venv` (~/.local/share/atoms-kit/venv).
+# Lower bounds are the versions the kit was tested with.
+numpy>=2.2.6
+scipy>=1.17.1
+ase>=3.28.0
+spglib>=2.7.0

@@ -1,9 +1,8 @@
-# atoms-kit main.py is standard library only (Python 3.9+); nothing to install for it.
-# The engine `atoms-python` (worker.py, atoms_core.py, atoms_tool.py) needs:
-#   numpy, scipy (cKDTree, linprog), ase (element reference states, CIF/POSCAR I/O), spglib
-# They come from the shared python
-#   python3
-# (checked with numpy 2.2.6, scipy 1.17.1, ase 3.28.0, spglib 2.7.0).
-# ATOMS_KIT_PYTHON points the engine at another python with these packages.
-# from-cif REF needs cifsearch (the cifsearch tool, own .venv); a local CIF path does not.
+# main.py is standard library only (Python 3.9+) except for --install / --remove,
+# which need the installer protocol:
 cli-tools-kit>=1.0,<2
+# The engine (worker.py, atoms_core.py, atoms_tool.py) needs numpy, scipy, ase and spglib.
+# `atoms-kit setup-venv` installs them from requirements-engine.txt into
+# ~/.local/share/atoms-kit/venv. ATOMS_KIT_PYTHON names another python that has them.
+# Tested with numpy 2.2.6, scipy 1.17.1, ase 3.28.0, spglib 2.7.0.
+# `from-cif REF` also needs cifsearch (ATOMS_KIT_CIFSEARCH, or `cifsearch` on PATH); a local CIF path does not.

@@ -79,7 +79,8 @@ def test_print_skill_has_resolved_paths(m, capsys):
     out = capsys.readouterr().out
     assert out == m.SKILL_MD_CONTENT
     assert "{CMD}" not in out and "{FIXTURE_CIF}" not in out
-    assert str(KIT_DIR / "main.py") in out
+    assert str(Path.home()) not in out and "Py3EnvShare" not in out
+    assert "\natoms-kit setup-venv\n" in out
     assert out.startswith("---\nname: atoms-kit\n")
     assert "German" in out
 
@@ -518,3 +519,116 @@ def test_old_summary_without_removed_weight_falls_back_and_says_so(m, tmp_path):
     skill = m.SKILL_MD_CONTENT.replace("\n", " ")
     assert "runs low" not in skill and "density_ratio + density_ratio_removed" in skill
     assert "1.7-2.5 %" in m.SKILL_MD_CONTENT
+
+
+# ── engine resolution and setup-venv ────────────────────────────────────────
+
+def _fake_venv(root):
+    py = root / "bin" / "python"
+    py.parent.mkdir(parents=True)
+    py.write_text("#!/bin/sh\n", encoding="utf-8")
+    py.chmod(0o755)
+    return py
+
+
+def test_engine_env_wins_over_the_venv(m, monkeypatch, tmp_path):
+    _fake_venv(tmp_path / "venv")
+    monkeypatch.setattr(m, "VENV_DIR", tmp_path / "venv")
+    monkeypatch.setenv("ATOMS_KIT_PYTHON", "/some/python")
+    assert m.engine_source() == ("/some/python", "ATOMS_KIT_PYTHON")
+    assert m._engine_cmd() == "/some/python"
+
+
+def test_engine_falls_back_to_the_venv(m, monkeypatch, tmp_path):
+    py = _fake_venv(tmp_path / "venv")
+    monkeypatch.setattr(m, "VENV_DIR", tmp_path / "venv")
+    monkeypatch.delenv("ATOMS_KIT_PYTHON", raising=False)
+    cmd, where = m.engine_source()
+    assert cmd == str(py) and str(tmp_path / "venv") in where
+    assert m.simrun.engine_argv(m.KIT, "atoms-python") == [str(py)]
+
+
+def test_no_engine_names_setup_venv(m, monkeypatch, tmp_path):
+    monkeypatch.setattr(m, "VENV_DIR", tmp_path / "none")
+    monkeypatch.delenv("ATOMS_KIT_PYTHON", raising=False)
+    assert m.engine_source() == (None, None)
+    with pytest.raises(m.SimrunError, match="atoms-kit setup-venv"):
+        m.simrun.engine_argv(m.KIT, "atoms-python")
+
+
+def test_doctor_says_to_run_setup_venv(m, monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(m, "VENV_DIR", tmp_path / "none")
+    monkeypatch.delenv("ATOMS_KIT_PYTHON", raising=False)
+    monkeypatch.setenv("ATOMS_KIT_RUNS", str(tmp_path / "runs"))
+    assert m.main(["doctor"]) == 1
+    out = capsys.readouterr().out
+    assert "NOT OK" in out and "atoms-kit setup-venv" in out
+
+
+def test_requirements_engine_lists_the_engine_packages():
+    lines = [ln.split("#")[0].strip() for ln in
+             (KIT_DIR / "requirements-engine.txt").read_text(encoding="utf-8").splitlines()]
+    names = sorted(ln.split(">=")[0] for ln in lines if ln)
+    assert names == ["ase", "numpy", "scipy", "spglib"]
+    assert all(">=" in ln for ln in lines if ln)
+
+
+class _FakePip:
+    """Stands in for subprocess.run in setup-venv: `-m venv DIR` makes DIR/bin/python,
+    `-m pip install -r FILE` is recorded."""
+
+    def __init__(self, fail_pip=False):
+        self.calls = []
+        self.fail_pip = fail_pip
+
+    def __call__(self, argv, **kw):
+        self.calls.append([str(a) for a in argv])
+        if argv[1:3] == ["-m", "venv"]:
+            _fake_venv(Path(argv[3]))
+        rc = 1 if (self.fail_pip and "pip" in argv) else 0
+        return subprocess.CompletedProcess(argv, rc, "", "no matching distribution" if rc else "")
+
+
+def test_setup_venv_creates_the_venv_and_installs(m, monkeypatch, tmp_path, capsys):
+    venv = tmp_path / "share" / "venv"
+    monkeypatch.setattr(m, "VENV_DIR", venv)
+    monkeypatch.delenv("ATOMS_KIT_PYTHON", raising=False)
+    monkeypatch.setenv("ATOMS_KIT_RUNS", str(tmp_path / "runs"))
+    fake = _FakePip()
+    monkeypatch.setattr(m.subprocess, "run", fake)
+    m.cmd_setup_venv(m.build_parser().parse_args(["setup-venv"]))
+    assert fake.calls[0] == [sys.executable, "-m", "venv", str(venv)]
+    assert fake.calls[1] == [str(venv / "bin" / "python"), "-m", "pip", "install", "-r",
+                             str(KIT_DIR / "requirements-engine.txt")]
+    assert m.engine_source()[0] == str(venv / "bin" / "python")
+    assert "engine ready" in capsys.readouterr().out
+
+
+def test_setup_venv_reuses_an_existing_venv_and_force_recreates_it(m, monkeypatch, tmp_path):
+    venv = tmp_path / "venv"
+    _fake_venv(venv)
+    monkeypatch.setattr(m, "VENV_DIR", venv)
+    monkeypatch.setenv("ATOMS_KIT_RUNS", str(tmp_path / "runs"))
+    fake = _FakePip()
+    monkeypatch.setattr(m.subprocess, "run", fake)
+    m.cmd_setup_venv(m.build_parser().parse_args(["setup-venv"]))
+    assert not any(c[1:3] == ["-m", "venv"] for c in fake.calls)
+    fake.calls.clear()
+    m.cmd_setup_venv(m.build_parser().parse_args(["setup-venv", "--force"]))
+    assert fake.calls[0][1:3] == ["-m", "venv"]
+
+
+def test_setup_venv_reports_a_pip_failure(m, monkeypatch, tmp_path):
+    monkeypatch.setattr(m, "VENV_DIR", tmp_path / "venv")
+    monkeypatch.setattr(m.subprocess, "run", _FakePip(fail_pip=True))
+    with pytest.raises(m.SimrunError, match="pip install failed"):
+        m.cmd_setup_venv(m.build_parser().parse_args(["setup-venv"]))
+
+
+def test_cifsearch_on_path_and_missing(m, monkeypatch, tmp_path):
+    monkeypatch.delenv("ATOMS_KIT_CIFSEARCH", raising=False)
+    monkeypatch.setattr(m.shutil, "which", lambda name: None)
+    with pytest.raises(m.SimrunError, match="ATOMS_KIT_CIFSEARCH"):
+        m.cifsearch_cmd()
+    monkeypatch.setattr(m.shutil, "which", lambda name: "/usr/bin/cifsearch")
+    assert m.cifsearch_cmd() == ["/usr/bin/cifsearch"]

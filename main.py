@@ -21,7 +21,8 @@ PACKAGE = "atoms_kit"
 SKILL_NAME = "atoms-kit"
 SKILL_DIR = Path.home() / ".claude" / "skills" / SKILL_NAME
 SKILL_FILE = SKILL_DIR / "SKILL.md"
-SHARED_PYTHON = Path("python3")
+VENV_DIR = Path.home() / ".local" / "share" / "atoms-kit" / "venv"
+ENGINE_REQUIREMENTS = SCRIPT_DIR / "requirements-engine.txt"
 
 METADATA = {
     "name": "atoms-kit",
@@ -40,9 +41,7 @@ METADATA = {
     "skill_name": SKILL_NAME,
 }
 
-PY = str(SHARED_PYTHON)
-CMD = f"{PY} {SCRIPT_PATH}"
-FIXTURE_CIF = SCRIPT_DIR / "data" / "mg_hcp.cif"
+CMD = "atoms-kit"
 
 SKILL_MD_CONTENT = f'''---
 name: {SKILL_NAME}
@@ -51,19 +50,21 @@ description: Build atomic structures with a known orientation for every grain - 
 
 # atoms-kit - atomic structures with known grain orientations
 
-Run it with the full paths as below: the `atoms-kit` alias exists only in the user's
-interactive shell. Lengths are in Å. The beam runs along +z, z = 0 is the entrance
+The commands below use the `atoms-kit` alias (`python3 main.py --install` creates it in
+the interactive shell). Without the alias, run `python3 main.py` from the kit's folder.
+Lengths are in Å. The beam runs along +z, z = 0 is the entrance
 surface. A quaternion is (w, x, y, z), crystal -> lab, w >= 0.
 
 ## Commands
 
 ```bash
 {CMD} doctor
+{CMD} setup-venv
 {CMD} bulk --element Au --size 4 4 4
 {CMD} bulk --element Mg --size 4 4 3
 {CMD} bulk --element Fe --a 2.8665 --box 28.665 28.665 28.665
-{CMD} from-cif {FIXTURE_CIF} --size 3 3 2
-{CMD} from-cif {FIXTURE_CIF} --box 20.83 22.22 20.85 --zone 1 0 0
+{CMD} from-cif my_structure.cif --size 3 3 2
+{CMD} from-cif my_structure.cif --box 20.83 22.22 20.85 --zone 1 0 0
 {CMD} orient --element Au --zone 1 1 2 --box 60.58 61.24 39.97
 {CMD} orient --element Au --rotate-z 17 --box 40 40 20.4
 {CMD} orient --element Au --quat 0.9659258 0 0.2588190 0 --box 40 40.8 40
@@ -82,7 +83,12 @@ surface. A quaternion is (w, x, y, z), crystal -> lab, w >= 0.
 ```
 
 `from-cif REF|PATH`: REF such as `cod:1559964` is fetched with cifsearch
-(`cifsearch get REF -o DIR --json`, network); PATH is a local CIF file.
+(`cifsearch get REF -o DIR --json`, network; needs `ATOMS_KIT_CIFSEARCH` or `cifsearch`
+on PATH); PATH is a local CIF file and needs neither.
+
+`setup-venv` creates the engine python (numpy, scipy, ase, spglib) at
+`~/.local/share/atoms-kit/venv`. The engine is `ATOMS_KIT_PYTHON` if set, else that venv.
+`doctor` says which one it found.
 
 Options of every builder: `--min-dist auto|Å` (default auto = min(2.0, 0.7 × nearest-
 neighbour distance)), `--no-lmp` (skip structure.lmp), `--yes` (needed above 5 million
@@ -110,7 +116,7 @@ the result says which value was used. `--structure fcc|bcc|hcp|diamond`, `--c` f
   `--scan NYxNX --step S --margin M` sets the lateral box to (N-1)·S + 2·M and writes
   the scan block to grains.json. `--orientations FILE` (JSON list of quaternions or
   text, one `w x y z` per line, grain_id order) replaces the random orientations.
-  Without it the orientations are the quaternions of common.md drawn from
+  Without it the orientations are the quaternions of the contract drawn from
   `numpy.random.default_rng(seed)`, in grain_id order.
 - `polycrystal --mode voronoi3d`: `--box LX LY LZ`, `--grains N`, `--seed S`.
 - `info RUN|FILE [--at X Y]`: atoms, box, grains with orientation and atom count,
@@ -185,20 +191,34 @@ simrun = _load_simrun()
 SimrunError = simrun.SimrunError
 
 
+def venv_python() -> Path:
+    return VENV_DIR / "bin" / "python"
+
+
+def engine_source():
+    """(python, where) of the engine: ATOMS_KIT_PYTHON, else the tool-owned venv, else (None, None)."""
+    env = os.environ.get("ATOMS_KIT_PYTHON")
+    if env:
+        return env, "ATOMS_KIT_PYTHON"
+    py = venv_python()
+    if py.is_file():
+        return str(py), f"venv {VENV_DIR}"
+    return None, None
+
+
 def _engine_cmd():
-    return os.environ.get("ATOMS_KIT_PYTHON") or PY
+    return engine_source()[0]
 
 
 KIT = simrun.Kit(
     "atoms-kit", PACKAGE, KIT_VERSION, SCRIPT_DIR,
     engines=[simrun.Engine("atoms-python", _engine_cmd,
                            check_argv=["-c", "import numpy, scipy, ase, spglib"])],
-    setup_hint="set ATOMS_KIT_PYTHON to a python with numpy, scipy, ase and spglib",
+    setup_hint=f"{CMD} setup-venv (or set ATOMS_KIT_PYTHON to a python with numpy, scipy, ase and spglib)",
     cmd=CMD,
 )
 simrun.load_package(KIT)
 
-CIFSEARCH_DIR = Path.home() / "cifsearch"
 MAX_ATOMS_WITHOUT_YES = 5_000_000
 WORKER_FILES = ("worker.py", "atoms_core.py")
 
@@ -254,13 +274,29 @@ def resolve_lattice(args) -> dict:
 # ── cifsearch ───────────────────────────────────────────────────────────────
 
 def cifsearch_cmd() -> list:
-    main_py = Path(os.environ.get("ATOMS_KIT_CIFSEARCH") or CIFSEARCH_DIR / "main.py")
-    python = os.environ.get("ATOMS_KIT_CIFSEARCH_PYTHON") or str(main_py.parent / ".venv" / "bin" / "python3")
-    if not main_py.is_file():
-        raise SimrunError(f"cifsearch not found at {main_py}; give a local CIF path instead")
-    if not Path(python).is_file():
-        raise SimrunError(f"cifsearch python {python} not found; give a local CIF path instead")
-    return [python, str(main_py)]
+    """argv prefix of cifsearch: ATOMS_KIT_CIFSEARCH (its main.py, or an executable), else
+    `cifsearch` on PATH. Only `from-cif REF` needs it."""
+    env = os.environ.get("ATOMS_KIT_CIFSEARCH")
+    if env:
+        main_py = Path(env).expanduser()
+        if not main_py.is_file():
+            raise SimrunError(f"cifsearch not found at {main_py} (ATOMS_KIT_CIFSEARCH); "
+                              "give a local CIF path instead")
+        if main_py.suffix != ".py":
+            return [str(main_py)]
+        python = os.environ.get("ATOMS_KIT_CIFSEARCH_PYTHON")
+        if not python:
+            venv_py = main_py.parent / ".venv" / "bin" / "python3"
+            python = str(venv_py) if venv_py.is_file() else sys.executable
+        if not Path(python).is_file():
+            raise SimrunError(f"cifsearch python {python} not found; give a local CIF path instead")
+        return [python, str(main_py)]
+    found = shutil.which("cifsearch")
+    if not found:
+        raise SimrunError("cifsearch not found: put `cifsearch` on PATH or set ATOMS_KIT_CIFSEARCH "
+                          "to its main.py (only a cifsearch reference such as cod:1559964 needs it; "
+                          "a local CIF path does not)")
+    return [found]
 
 
 def fetch_cif(ref: str, out_dir: Path) -> Path:
@@ -769,7 +805,7 @@ for _name in ("bulk", "from-cif", "orient", "bicrystal", "polycrystal"):
 
 def grains_at(desc: dict, x: float, y: float) -> list:
     """Grains under the beam position (x, y), from entrance to exit, by the nearest-seed
-    rule of common.md: in xy per layer; for voronoi3d in 3D along the beam line."""
+    rule of the contract: in xy per layer; for voronoi3d in 3D along the beam line."""
     by_id = {g["grain_id"]: g for g in desc["grains"]}
     out = []
     three_d = desc.get("assignment") == "nearest_seed_xyz" or desc.get("kind") == "voronoi3d"
@@ -933,6 +969,7 @@ def cmd_convert(args) -> int:
 
 def cmd_doctor(args) -> int:
     report = {"engine": simrun.probe_engine(KIT, "atoms-python")}
+    report["engine_source"] = engine_source()[1] or f"none; run: {CMD} setup-venv"
     versions = None
     if report["engine"]["ok"]:
         code = ("import json, importlib.metadata as m\n"
@@ -960,8 +997,11 @@ def cmd_doctor(args) -> int:
         return 0 if ok else 1
     eng = report["engine"]
     print(f"atoms-python: {'ok' if eng['ok'] else 'NOT OK'} {' '.join(eng['cmd'] or [])}")
+    print(f"engine from:  {report['engine_source']}")
     if not eng["ok"]:
         print(f"  {eng['output']}")
+        if engine_source()[0] is None:
+            print(f"  no engine found. Run: {CMD} setup-venv")
     if versions:
         print("packages:     " + ", ".join(f"{k} {v or 'missing'}" for k, v in versions.items()))
     disk = report["disk"]
@@ -972,6 +1012,34 @@ def cmd_doctor(args) -> int:
     print(f"runs:         {report['runs_root']}")
     print(f"skill:        {report['skill']}")
     return 0 if ok else 1
+
+
+# ── setup-venv ──────────────────────────────────────────────────────────────
+
+def cmd_setup_venv(args) -> int:
+    """Create the tool-owned engine venv with the python running this script."""
+    if not ENGINE_REQUIREMENTS.is_file():
+        raise SimrunError(f"{ENGINE_REQUIREMENTS} is missing")
+    if args.force and VENV_DIR.is_dir():
+        print(f"removing {VENV_DIR}")
+        shutil.rmtree(VENV_DIR)
+    py = venv_python()
+    if not py.is_file():
+        print(f"creating venv at {VENV_DIR} with {sys.executable}")
+        VENV_DIR.parent.mkdir(parents=True, exist_ok=True)
+        proc = subprocess.run([sys.executable, "-m", "venv", str(VENV_DIR)],
+                              capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        if proc.returncode != 0 or not py.is_file():
+            raise SimrunError("python -m venv failed: "
+                              + "\n".join((proc.stderr or proc.stdout).strip().splitlines()[-5:]))
+    print(f"installing {ENGINE_REQUIREMENTS.name} (numpy, scipy, ase, spglib) ...")
+    proc = subprocess.run([str(py), "-m", "pip", "install", "-r", str(ENGINE_REQUIREMENTS)],
+                          capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if proc.returncode != 0:
+        raise SimrunError("pip install failed:\n"
+                          + "\n".join((proc.stderr or proc.stdout).strip().splitlines()[-15:]))
+    print(f"engine ready: {py}")
+    return cmd_doctor(argparse.Namespace(json=False))
 
 
 # ── skill and alias ─────────────────────────────────────────────────────────
@@ -1125,6 +1193,10 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("doctor", help="engine python, packages, disk space")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_doctor)
+
+    p = sub.add_parser("setup-venv", help="create the engine venv (numpy, scipy, ase, spglib)")
+    p.add_argument("--force", action="store_true", help="delete and recreate the venv")
+    p.set_defaults(func=cmd_setup_venv)
 
     simrun.add_run_commands(KIT, sub)
     return parser
