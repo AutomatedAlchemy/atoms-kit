@@ -999,12 +999,17 @@ def uninstall_skill() -> None:
 
 
 def tool_installer():
-    sys.path.insert(0, str(SCRIPT_DIR.parent))
     try:
-        from cli_tools_kit import ToolInstaller, ToolMetadata
+        from cli_tools_kit import ToolInstaller, ToolMetadata  # lazy: only --install/--remove need it
     except ImportError:
-        from _shared.tool_installer import ToolInstaller, ToolMetadata
-    return ToolInstaller(script_path=str(SCRIPT_PATH), metadata=ToolMetadata(**METADATA))
+        print("cli-tools-kit is not importable by this interpreter. "
+              "Run: pip install -r requirements.txt", file=sys.stderr)
+        return None
+    import dataclasses
+    # skill_name is advertise-only; keep whatever fields this cli-tools-kit version knows.
+    known = {f.name for f in dataclasses.fields(ToolMetadata)}
+    meta = ToolMetadata(**{k: v for k, v in METADATA.items() if k in known})
+    return ToolInstaller(script_path=str(SCRIPT_PATH), metadata=meta)
 
 
 # ── parser ──────────────────────────────────────────────────────────────────
@@ -1129,11 +1134,17 @@ def main(argv=None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.install:
-        tool_installer().install()
+        installer = tool_installer()
+        if installer is None:
+            return 1
+        installer.install()
         install_skill()
         return 0
     if args.remove:
-        tool_installer().remove()
+        installer = tool_installer()
+        if installer is None:
+            return 1
+        installer.remove()
         uninstall_skill()
         return 0
     if args.install_skill:

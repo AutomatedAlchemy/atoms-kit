@@ -6,3 +6,4 @@
 # (checked with numpy 2.2.6, scipy 1.17.1, ase 3.28.0, spglib 2.7.0).
 # ATOMS_KIT_PYTHON points the engine at another python with these packages.
 # from-cif REF needs cifsearch (the cifsearch tool, own .venv); a local CIF path does not.
+cli-tools-kit>=1.0,<2
