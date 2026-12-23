@@ -45,7 +45,7 @@ CMD = "atoms-kit"
 
 SKILL_MD_CONTENT = f'''---
 name: {SKILL_NAME}
-description: Build atomic structures with a known orientation per grain (crystal block, bicrystal, polycrystal; from element or CIF), convert structure files. Use for "build a gold polycrystal", "Au along [112]", German "Bikristall bauen". NOT for MD (lammps-kit), diffraction (em-kit) or finding a CIF (cifsearch).
+description: Build atomic structures with a known orientation per grain (block, bicrystal, polycrystal), convert structure files, report the grain under a beam position. Use for "build a gold polycrystal", German "Bikristall bauen". NOT for MD (lammps-kit), diffraction (em-kit) or finding a CIF (cifsearch).
 ---
 
 # atoms-kit - atomic structures with known grain orientations
