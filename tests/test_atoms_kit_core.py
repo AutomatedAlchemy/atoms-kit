@@ -569,6 +569,45 @@ def test_fcc_111_stacking_fault_at_the_face():
     assert _single_periodicity(lat, q, box)[0]["pbc"] == [True, True, True]
 
 
+def _bicrystal_periodicity(theta, box, seed):
+    lat = core.lattice_from_element("Au", a=A)
+    desc = core.make_description({"kind": "bicrystal", "box_A": box, "lattice": lat, "seed": seed,
+                                  "min_dist_A": 2.0, "quat0": [1, 0, 0, 0], "theta_deg": theta, "axis": "z"})
+    cell, basis, _ = core.lattice_arrays(lat)
+    pos = core.build(desc)["pos"]
+    d_nn = core.nearest_neighbour_distance(cell, basis)
+    return (core.periodicity(pos, box, 2.0, d_nn, breaks=core.crystal_continuity(desc)),
+            core.periodicity(pos, box, 2.0, d_nn))
+
+
+def test_bicrystal_is_never_periodic_along_x():
+    # the grains meet again across the x faces, however the distance comes out
+    per, plain = _bicrystal_periodicity(2.0, [80.0, 16.32, 16.32], 1)
+    assert plain["pbc"][0] is True and per["pbc"][0] is False
+    assert per["break_reason"]["x"] == "grains"
+    # theta 0 in a box of 20 cells along x: the distance across the x faces is d_nn and each
+    # crystal repeats, but the two grains (own lattice origins) are still two grains
+    per, plain = _bicrystal_periodicity(0.0, [81.6, 16.32, 16.32], 1)
+    assert plain["pbc"][0] is True and per["pbc"][0] is False
+    assert per["continues"] == {"x": False, "y": True, "z": True} and per["break_reason"] == {"x": "grains"}
+    assert per["note"].startswith("NOT periodic in x") and "the grains do not continue across the x faces" in per["note"]
+
+
+def test_grain_layout_continues_by_kind():
+    lat = core.lattice_from_element("Au", a=A)
+    box = [40.0, 40.0, 40.0]
+    base = {"box_A": box, "lattice": lat, "seed": 1, "min_dist_A": 2.0}
+    one = core.make_description({"kind": "single", "quat": [1, 0, 0, 0], **base})
+    assert core.grain_layout_continues(one) == [True, True, True]
+    bi = core.make_description({"kind": "bicrystal", "quat0": [1, 0, 0, 0], "theta_deg": 5.0, "axis": "z", **base})
+    assert core.grain_layout_continues(bi) == [False, True, True]
+    lay = {"kind": "layered", "layers": 2, "thickness_A": [20.0], "grains": 1, **base}
+    assert core.grain_layout_continues(core.make_description(lay)) == [True, True, False]
+    assert core.grain_layout_continues(core.make_description({**lay, "grains": 3})) == [False, False, False]
+    vor = core.make_description({"kind": "voronoi3d", "grains": 3, **base})
+    assert core.grain_layout_continues(vor) == [False, False, False]
+
+
 def test_extxyz_pbc_flags_and_lmp_comment(tmp_path):
     from ase.io import read
 

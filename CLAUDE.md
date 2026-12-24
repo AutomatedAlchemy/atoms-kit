@@ -109,7 +109,9 @@ The command list is the skill text: `main.py --print-skill`.
   grain by the box edge maps each site onto a site of the same species within 0.05 d_nn
   (`crystal_continuity`; a NaCl block cut at half a cell or an fcc [111] stack that is not a
   multiple of 3 layers has fine distances and fails here). The build cut is not periodic, so polycrystals, and
-  in practice bicrystals, fail it; x of a bicrystal always does. `convert` to CIF or POSCAR
+  in practice bicrystals, fail it. x of a bicrystal is never periodic, whatever the distance
+  (`grain_layout_continues`: the two grains meet again across the x faces); y and z follow the
+  two tests above. `convert` to CIF or POSCAR
   warns when that distance is below 0.95 times the closest pair inside the box. Not a check:
   it does not change the exit code.
 - `convert` keeps grain_id and layer only in extxyz. Non-orthogonal cells go to CIF and

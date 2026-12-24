@@ -841,15 +841,32 @@ def translation_maps_crystal(cell, basis, species, f, tol_A: float) -> bool:
     return True
 
 
+def grain_layout_continues(desc: dict) -> list:
+    """Per axis: does the arrangement of the grains repeat when the box is repeated along that
+    axis? One grain: yes. Bicrystal: the boundary plane is normal to x and the two grains meet
+    again across the x faces, so x no, y and z yes. Layered: x and y when a layer has one grain,
+    z when there is one layer. Voronoi3d with more than one grain: no."""
+    kind = desc["kind"]
+    if len(desc["grains"]) == 1:
+        return [True, True, True]
+    if kind == "bicrystal":
+        return [False, True, True]
+    if kind == "layered":
+        one = len(desc["layers"][0]["grains"]) == 1
+        return [one, one, len(desc["layers"]) == 1]
+    return [False, False, False]
+
+
 def crystal_continuity(desc: dict) -> list:
-    """Per axis: does every grain continue across the box faces on that axis? A grain does
-    when moving its crystal by the box edge puts each atom onto an atom of the same species
-    (within 5 % of d_nn). Returns three entries, None for yes and "crystal" for no."""
+    """Per axis: does the structure continue across the box faces on that axis? Three entries:
+    None for yes, "grains" when the arrangement of the grains does not repeat (see
+    grain_layout_continues), "crystal" when a grain does not: moving its crystal by the box edge
+    must put each site onto a site of the same species (within 5 % of d_nn)."""
     box = np.asarray(desc["box_A"], dtype=float)
     cell, basis, species = lattice_arrays(desc["lattice"])
     tol = (1.0 - SEAM_FRACTION) * nearest_neighbour_distance(cell, basis)
     inv = np.linalg.inv(cell.T)
-    out = [None, None, None]
+    out = ["grains" if not ok else None for ok in grain_layout_continues(desc)]
     for g in desc["grains"]:
         R = quat_to_matrix(g["quat"])
         for a in range(3):
@@ -911,9 +928,10 @@ def periodicity_note(per: dict) -> str:
                f"(nearest neighbours {per['nn_distance_A']:.2f} A)")
     else:
         why = f"smallest distance across the faces {dist_text}"
-    broken = " ".join(a for a in AXIS_NAMES if a in breaks and a not in close)
-    if broken:
-        why += f"; the crystal does not continue across the {broken} faces"
+    for reason, text in (("crystal", "the crystal"), ("grains", "the grains")):
+        broken = " ".join(a for a in AXIS_NAMES if breaks.get(a) == reason and a not in close)
+        if broken:
+            why += f"; {text} do{'es' if reason == 'crystal' else ''} not continue across the {broken} faces"
     return f"NOT periodic in {no}: {why}. LAMMPS: boundary {boundary} (s = shrink-wrapped)"
 
 
