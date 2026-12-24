@@ -118,6 +118,7 @@ def cmd_convert(src: str, dst: str) -> dict:
     pbc = d.get("pbc") if d.get("pbc") and len(d["pbc"]) == 3 else (False, False, False)
     warning = None
     if box is None and fmt in ("extxyz", "lmp"):
+        pbc = (False, False, False)             # a box made up here is not periodic
         if len(pos):
             if pos.min() < -1e-6:
                 raise ValueError(f"{src} has no orthogonal box and negative coordinates; "

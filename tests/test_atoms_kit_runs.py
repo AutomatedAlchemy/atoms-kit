@@ -587,6 +587,14 @@ def test_convert_warns_for_a_polycrystal_and_keeps_working(shared, env):
     # the pbc flags of an extxyz survive an extxyz to extxyz conversion
     tool.cmd_convert(good, "again.extxyz")
     assert 'pbc="T T T"' in Path("again.extxyz").read_text().splitlines()[1]
+    # a source cell that is not orthogonal is replaced by a bounding box, which is not periodic
+    from ase.build import bulk
+    from ase.io import write
+
+    write("prim.extxyz", bulk("Au").repeat((2, 2, 2)))
+    assert 'pbc="T T T"' in Path("prim.extxyz").read_text().splitlines()[1]
+    tool.cmd_convert("prim.extxyz", "prim_out.extxyz")
+    assert 'pbc="F F F"' in Path("prim_out.extxyz").read_text().splitlines()[1]
 
 
 def test_from_cif_with_fake_cifsearch_and_orient_from(shared):
