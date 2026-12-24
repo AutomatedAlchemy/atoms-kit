@@ -165,18 +165,31 @@ def cmd_convert(src: str, dst: str) -> dict:
     return out
 
 
+def _periodic_min_distance(pos, box) -> float:
+    """Smallest distance between two atoms when the orthogonal box is repeated in all three
+    directions. The atoms are wrapped into the box first, as a reader of CIF or POSCAR does."""
+    from scipy.spatial import cKDTree
+
+    box = np.asarray(box, dtype=float)
+    wrapped = np.mod(np.asarray(pos, dtype=float), box)
+    wrapped[wrapped >= box] = 0.0                  # -1e-17 wraps to the edge itself
+    d, _ = cKDTree(wrapped, boxsize=box).query(wrapped, k=2)
+    return float(d[:, 1].min())
+
+
 def _seam_warning(src, fmt, pos, box):
-    """Text when atoms on opposite faces of the box are closer than 0.95 times the closest
-    pair inside it, so the periodic cell that CIF and POSCAR write is wrong at the faces.
-    None otherwise."""
-    if box is None or len(pos) < 2:
+    """Text when the structure read as periodic in its box has atoms closer than 0.95 times
+    the closest pair inside the box, so the periodic cell that CIF and POSCAR write is wrong
+    at the faces. Atoms outside 0..box (a structure centred on the origin) count at their
+    wrapped place. None otherwise."""
+    if box is None or len(pos) < 2 or min(box) <= 0:
         return None
     inside = core.min_distance(pos)
-    seam = core.seam_distance(pos, box, [0, 1, 2], 2.0 * inside)
-    if seam is None or seam >= 0.95 * inside:
+    seam = _periodic_min_distance(pos, box)
+    if seam >= 0.95 * inside:
         return None
-    return (f"{os.path.basename(src)} is not periodic: with periodic images, atoms on opposite faces "
-            f"are as close as {seam:.2f} A, and the closest pair inside the box is {inside:.2f} A. "
+    return (f"{os.path.basename(src)} is not periodic: with periodic images, atoms are as close as "
+            f"{seam:.2f} A (across the box faces), and the closest pair inside the box is {inside:.2f} A. "
             f"{'CIF' if fmt == 'cif' else 'POSCAR'} can only describe a periodic cell, so the "
             f"converted file has atoms that close at its faces.")
 

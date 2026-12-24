@@ -584,6 +584,20 @@ def test_convert_warns_for_a_polycrystal_and_keeps_working(shared, env):
     good = str(run_dir(get(shared, "bulk4")) / "structure.extxyz")
     assert "warning" not in tool.cmd_convert(good, "good.cif")
     assert "warning" not in tool.cmd_convert(src, "p.lmp") and "warning" not in tool.cmd_convert(src, "p.xyz")
+    # atoms centred on the origin (-L/2 to L/2, cell from 0): a periodic reader, and the CIF,
+    # put them back into the box, so the check wraps them first (scipy's periodic tree is the reference)
+    from scipy.spatial import cKDTree
+
+    sp, pos, gid, layer, box = lib.read_xyz_plain(src)
+    names = sorted(set(sp))
+    centred = np.array(pos) - np.array(box) / 2
+    core = lib.load("core", "atoms_core.py")
+    Path("centred.extxyz").write_text(core.extxyz_text(
+        centred, names, np.array([names.index(s) for s in sp]), np.array(gid), np.array(layer), box,
+        pbc=(True, True, True)), encoding="utf-8")
+    d, _ = cKDTree(np.mod(centred, box), boxsize=box).query(np.mod(centred, box), k=2)
+    out = tool.cmd_convert("centred.extxyz", "centred.cif")
+    assert f"as close as {d[:, 1].min():.2f} A" in out["warning"]
     # the pbc flags of an extxyz survive an extxyz to extxyz conversion
     tool.cmd_convert(good, "again.extxyz")
     assert 'pbc="T T T"' in Path("again.extxyz").read_text().splitlines()[1]
