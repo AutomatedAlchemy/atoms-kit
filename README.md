@@ -6,6 +6,23 @@ polycrystal (2D Voronoi per layer) and a 3D Voronoi polycrystal. Each run writes
 structure (`structure.extxyz`, LAMMPS data) together with `grains.json` and `truth.json`, so a
 later simulation or evaluation can be checked against the answer.
 
+What it can't build:
+
+- Surface slabs with vacuum, nanoparticles and molecules. Use [ASE](https://ase-lib.org)
+  (`ase.build`, `ase.cluster`).
+- Dislocations, vacancies and other point defects. Use [Atomsk](https://atomsk.univ-lille.fr).
+  Grain boundaries are the only defects this kit makes.
+- Amorphous structures. Melt and quench a crystal in a molecular dynamics run.
+- Bicrystals and polycrystals of a compound. They take one element. Use Atomsk.
+- Random alloys. If a CIF puts two elements on one site, only one of them is built, and a site
+  that is partly empty is filled completely. All checks still pass.
+- Periodic polycrystals. See [Periodic or not](#periodic-or-not) before you simulate one.
+
+A CIF is refused when its space group symbol ends in a setting, such as `R3c:H`, and the file
+gives no space group number. If the file lists its symmetry operations (`x, y, z` and so on),
+delete the `:H` and it builds. Without that list the atoms can end up in wrong places, with or
+without the `:H`, and the checks still pass: compare the number of atoms per cell.
+
 ## Example
 
 [![A 3D Voronoi polycrystal turning once, then a tilt bicrystal panning, atoms coloured by grain_id. Click for the video.](docs/readme_demo.gif)](docs/readme_demo.mp4)
