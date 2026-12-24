@@ -45,7 +45,7 @@ CMD = "atoms-kit"
 
 SKILL_MD_CONTENT = f'''---
 name: {SKILL_NAME}
-description: Build atomic structures with a known orientation per grain (block, bicrystal, polycrystal), convert structure files, report the grain under a beam position. Use for "build a gold polycrystal", German "Bikristall bauen". NOT for MD (lammps-kit), diffraction (em-kit) or finding a CIF (cifsearch).
+description: Build atomic structures with a known orientation for every grain - a crystal block of an element (fcc, bcc, hcp, diamond) or from a CIF file (also fetched by reference through cifsearch), one grain in a given orientation (quaternion, zone axis along the beam, rotation about z), a twist or tilt bicrystal, a layered polycrystal (2D Voronoi grains per layer, the em-kit specimen with a scan grid) or a 3D Voronoi polycrystal. Writes structure.extxyz (grain_id and layer per atom), a LAMMPS data file, grains.json and truth.json, and checks the smallest distance, the density, the grain count and each grain's orientation measured back from the atoms. Also reports which grains lie under a beam position and converts between extxyz, LAMMPS data, CIF, POSCAR and xyz. Use when the user asks "build a gold polycrystal", "make a bicrystal with a 2 degree tilt", "Au along [112]", "a specimen for em-kit", "which grain is under this scan position", "convert this extxyz to LAMMPS data"; German "Polykristall bauen", "Bikristall mit 2 Grad Verdrehung", "Gold in [112]-Orientierung", "Probe für em-kit bauen", "welches Korn liegt unter diesem Rasterpunkt", "Struktur in LAMMPS-Daten umwandeln". NOT for relaxing structures or MD (lammps-kit), NOT for diffraction (em-kit), NOT for finding a CIF (cifsearch).
 ---
 
 # atoms-kit - atomic structures with known grain orientations
@@ -54,8 +54,6 @@ The commands below use the `atoms-kit` alias (`python3 main.py --install` create
 the interactive shell). Without the alias, run `python3 main.py` from the kit's folder.
 Lengths are in Å. The beam runs along +z, z = 0 is the entrance
 surface. A quaternion is (w, x, y, z), crystal -> lab, w >= 0.
-
-Not for diffraction simulation (em-kit).
 
 ## Commands
 
