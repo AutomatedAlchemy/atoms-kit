@@ -569,6 +569,26 @@ def format_text(result):
     return "\n".join(lib.main_module().format_build(result).splitlines())
 
 
+def test_convert_warns_for_a_polycrystal_and_keeps_working(shared, env):
+    tool = lib.load("tool", "atoms_tool.py")
+    src = str(run_dir(get(shared, "voronoi3d")) / "structure.extxyz")
+    r = get(shared, "voronoi3d")
+    for name in ("p.cif", "POSCAR"):
+        out = tool.cmd_convert(src, name)
+        assert out["n_atoms"] == r["n_atoms"] and Path(name).is_file()
+        assert "not periodic" in out["warning"] and f"{r['periodicity']['min_seam_distance_A']:.2f} A" in out["warning"]
+    # the CLI prints the warning on stderr and still writes the file
+    code, data, _ = lib.run_cli(["convert", str(run_dir(r)), "-o", "q.cif", "--json"])
+    assert code == 0 and "warning" in data and Path("q.cif").is_file()
+    # a periodic crystal and the conversions that write no cell give no warning
+    good = str(run_dir(get(shared, "bulk4")) / "structure.extxyz")
+    assert "warning" not in tool.cmd_convert(good, "good.cif")
+    assert "warning" not in tool.cmd_convert(src, "p.lmp") and "warning" not in tool.cmd_convert(src, "p.xyz")
+    # the pbc flags of an extxyz survive an extxyz to extxyz conversion
+    tool.cmd_convert(good, "again.extxyz")
+    assert 'pbc="T T T"' in Path("again.extxyz").read_text().splitlines()[1]
+
+
 def test_from_cif_with_fake_cifsearch_and_orient_from(shared):
     # [100] along z; lab x = [001] (shortest normal direction, c < a*sqrt(3)). Hand plane
     # periods: along x c/2, along y a*sqrt(3)/2 (two planes each), along z a/2; box just

@@ -50,7 +50,8 @@ def read_any(path: str) -> dict:
             if "cell" in d and np.abs(d["cell"] - np.diag(np.diag(d["cell"]))).max() > 1e-9:
                 box = None
             return {"pos": d["pos"], "species": d["species"], "box": box,
-                    "grain_id": d.get("grain_id"), "layer": d.get("layer")}
+                    "grain_id": d.get("grain_id"), "layer": d.get("layer"),
+                    "pbc": [t == "T" for t in d["pbc"].split()] if fmt == "extxyz" else None}
         except (KeyError, ValueError, IndexError):
             pass
     if fmt == "lmp":
@@ -114,6 +115,8 @@ def cmd_convert(src: str, dst: str) -> dict:
     box = d["box"]
     fmt = fmt_of(dst)
     kept = []
+    pbc = d.get("pbc") if d.get("pbc") and len(d["pbc"]) == 3 else (False, False, False)
+    warning = None
     if box is None and fmt in ("extxyz", "lmp"):
         if len(pos):
             if pos.min() < -1e-6:
@@ -128,11 +131,11 @@ def cmd_convert(src: str, dst: str) -> dict:
         if gid is not None:
             gid = np.asarray(gid, dtype=np.int64)
             layer = np.asarray(layer, dtype=np.int64) if layer is not None else np.zeros(len(pos), np.int64)
-            text = core.extxyz_text(pos, names, sp, gid, layer, box)
+            text = core.extxyz_text(pos, names, sp, gid, layer, box, pbc=pbc)
             kept = ["grain_id", "layer"]
         else:
             text = core.extxyz_text(pos, names, sp, np.full(len(pos), -1, np.int64),
-                                    np.full(len(pos), -1, np.int64), box)
+                                    np.full(len(pos), -1, np.int64), box, pbc=pbc)
             kept = []
         _write(dst, text)
     elif fmt == "xyz":
@@ -153,7 +156,28 @@ def cmd_convert(src: str, dst: str) -> dict:
             raise ValueError(f"{src} has no cell; {fmt} needs one")
         atoms = Atoms(symbols=species, positions=pos, cell=cell, pbc=True)
         write(dst, atoms, format="vasp" if fmt == "poscar" else "cif")
-    return {"src": src, "dst": dst, "format": fmt, "n_atoms": len(pos), "kept": kept}
+        if fmt_of(src) in ("extxyz", "xyz", "lmp"):
+            warning = _seam_warning(src, fmt, pos, box)
+    out = {"src": src, "dst": dst, "format": fmt, "n_atoms": len(pos), "kept": kept}
+    if warning:
+        out["warning"] = warning
+    return out
+
+
+def _seam_warning(src, fmt, pos, box):
+    """Text when atoms on opposite faces of the box are closer than 0.95 times the closest
+    pair inside it, so the periodic cell that CIF and POSCAR write is wrong at the faces.
+    None otherwise."""
+    if box is None or len(pos) < 2:
+        return None
+    inside = core.min_distance(pos)
+    seam = core.seam_distance(pos, box, [0, 1, 2], 2.0 * inside)
+    if seam is None or seam >= 0.95 * inside:
+        return None
+    return (f"{os.path.basename(src)} is not periodic: with periodic images, atoms on opposite faces "
+            f"are as close as {seam:.2f} A, and the closest pair inside the box is {inside:.2f} A. "
+            f"{'CIF' if fmt == 'cif' else 'POSCAR'} can only describe a periodic cell, so the "
+            f"converted file has atoms that close at its faces.")
 
 
 def _write(path, text):

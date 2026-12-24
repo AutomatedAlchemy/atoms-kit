@@ -971,6 +971,8 @@ def cmd_convert(args) -> int:
     if not dst.parent.is_dir():
         raise SimrunError(f"folder {dst.parent} does not exist")
     out = engine_tool("convert", str(src), str(dst))
+    if out.get("warning"):
+        print(f"warning: {out['warning']}", file=sys.stderr)
     if args.json:
         print(json.dumps(out, indent=1))
     else:
