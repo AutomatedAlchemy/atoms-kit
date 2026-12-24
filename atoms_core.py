@@ -11,6 +11,7 @@ fractional basis position b; its lab position is R(q) @ that + origin.
 from __future__ import annotations
 
 import io
+import itertools
 import math
 import warnings
 
@@ -783,6 +784,83 @@ def min_distance(pos) -> float:
         return float("nan")
     d, _ = cKDTree(pos).query(pos, k=2)
     return float(d[:, 1].min())
+
+
+AXIS_NAMES = "xyz"
+SEAM_FRACTION = 0.95        # an axis is periodic from this share of d_nn across its faces
+
+
+def seam_distance(pos, box, axes, reach: float):
+    """Smallest distance between an atom and a periodic image of an atom when the orthogonal
+    box (3,) is repeated along `axes` (a list of 0, 1, 2; all combinations of shifts).
+    Only pairs closer than `reach` are searched: a result at `reach` means nothing is closer.
+    None for no atoms or no axes."""
+    from scipy.spatial import cKDTree
+
+    pos = np.asarray(pos, dtype=float)
+    box = np.asarray(box, dtype=float)
+    axes = list(axes)
+    if len(pos) == 0 or not axes:
+        return None
+    best = float(reach)
+    for shifts in itertools.product((-1, 0, 1), repeat=len(axes)):
+        if not any(shifts):
+            continue
+        image = np.ones(len(pos), dtype=bool)       # atoms whose copy lands near a face
+        near = np.ones(len(pos), dtype=bool)        # atoms that copy can touch
+        shift = np.zeros(3)
+        for a, k in zip(axes, shifts):
+            if k == 1:                              # copy at +L: next to the upper face
+                image &= pos[:, a] < reach
+                near &= pos[:, a] > box[a] - reach
+            elif k == -1:
+                image &= pos[:, a] > box[a] - reach
+                near &= pos[:, a] < reach
+            shift[a] = k * box[a]
+        if not image.any() or not near.any():
+            continue
+        d, _ = cKDTree(pos[image] + shift).query(pos[near], k=1, distance_upper_bound=best)
+        if np.isfinite(d).any():
+            best = min(best, float(d[np.isfinite(d)].min()))
+    return best
+
+
+def periodicity(pos, box, min_dist: float, d_nn: float) -> dict:
+    """Which axes of the box can be read as periodic. An axis counts as periodic when the
+    smallest distance across its two faces, with all periodic axes repeated together, is at
+    least 0.95 d_nn (the crystal's nearest-neighbour distance) and at least min_dist - 1e-3.
+    Returns pbc (3 bools), periodic (all three), seam_distance_A per axis (that axis alone),
+    min_seam_distance_A (all three axes repeated: what a box periodic in every direction
+    would see), nn_distance_A and note (one line, ASCII)."""
+    limit = max(SEAM_FRACTION * float(d_nn), float(min_dist) - 1e-3)
+    reach = 2.0 * max(float(d_nn), float(min_dist))
+    single = [seam_distance(pos, box, [a], reach) for a in range(3)]
+    axes = [a for a in range(3) if single[a] is not None and single[a] >= limit]
+    while axes:
+        joint = seam_distance(pos, box, axes, reach)
+        if joint is None or joint >= limit:
+            break
+        axes.remove(min(axes, key=lambda a: single[a]))     # a corner image is too close
+    pbc = [a in axes for a in range(3)]
+    out = {"pbc": pbc, "periodic": all(pbc),
+           "seam_distance_A": {AXIS_NAMES[a]: single[a] for a in range(3)},
+           "min_seam_distance_A": seam_distance(pos, box, [0, 1, 2], reach),
+           "nn_distance_A": float(d_nn)}
+    out["note"] = periodicity_note(out)
+    return out
+
+
+def periodicity_note(per: dict) -> str:
+    """One line for the screen and the comment line of structure.lmp. Plain ASCII."""
+    no = " ".join(AXIS_NAMES[a] for a in range(3) if not per["pbc"][a])
+    dist = per.get("min_seam_distance_A")
+    dist_text = "no atoms" if dist is None else f"{dist:.2f} A"
+    if per["periodic"]:
+        return f"periodic in x y z, smallest distance across the faces {dist_text}"
+    boundary = " ".join("p" if p else "s" for p in per["pbc"])
+    return (f"NOT periodic in {no}: across the faces atoms are as close as {dist_text} "
+            f"(nearest neighbours {per['nn_distance_A']:.2f} A). LAMMPS: boundary {boundary} "
+            f"(s = shrink-wrapped)")
 
 
 def kabsch(src, dst) -> np.ndarray:

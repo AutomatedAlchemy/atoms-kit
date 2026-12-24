@@ -63,6 +63,7 @@ BUILDS = {
     "bulk40": ("main", ["bulk", "--element", "Au", "--a", "4.08", "--box", "40", "40", "40"], None),
     "mg_zone": ("main", ["from-cif", MG_SPACES, "--box", "20", "20", "20", "--zone", "0", "0", "1"], None),
     "mg_plain": ("main", ["from-cif", MG_SPACES, "--box", "20", "20", "20"], None),
+    "mg_size4": ("main", ["from-cif", str(lib.KIT_DIR / "data" / "mg_hcp.cif"), "--size", "3", "4", "2"], None),
     "mg_size": ("main", ["from-cif", str(lib.KIT_DIR / "data" / "mg_hcp.cif"), "--size", "3", "3", "2"], None),
     "bulk20": ("z001", ["bulk", "--element", "Au", "--box", "20.4", "20.4", "20.4"], None),
     "zone001": ("z001", ["orient", "--element", "Au", "--zone", "0", "0", "1", "--box", "20.4", "20.4", "20.4"],
@@ -521,6 +522,45 @@ def test_from_cif_hexagonal_run_and_convert(shared, env):
     assert tool.cmd_convert("out.lmp", "back.extxyz")["kept"] == []
     assert np.abs(read("back.extxyz").get_positions() - orig.get_positions()).max() < 1e-6
     assert tool.cmd_convert(src, "kept.extxyz")["kept"] == ["grain_id", "layer"]
+
+
+def test_periodicity_of_each_structure_kind(shared):
+    # bulk --size: the box is a whole number of cells, so every axis is periodic and the
+    # distance across a face is the nearest-neighbour distance a / sqrt(2), by hand
+    for key in ("bulk4", "mg_size4"):
+        r = get(shared, key)
+        per = r["periodicity"]
+        assert per["pbc"] == [True, True, True] and per["periodic"] is True
+        assert per["min_seam_distance_A"] == pytest.approx(per["nn_distance_A"], abs=1e-6)
+        assert per["note"].startswith("periodic in x y z")
+    assert get(shared, "bulk4")["periodicity"]["min_seam_distance_A"] == pytest.approx(4.0 / math.sqrt(2), abs=1e-6)
+    # 17 degrees about z in a 40 x 40 x 20.4 box: z (5 cells of a = 4.08) is the only periodic axis
+    per = get(shared, "rot17")["periodicity"]
+    assert per["pbc"] == [False, False, True]
+    assert "NOT periodic in x y:" in per["note"] and "boundary s s p" in per["note"]
+    # a box that is no multiple of the cell: no axis is periodic, and the distance is below d_nn
+    per = get(shared, "bulk40")["periodicity"]
+    assert per["pbc"] == [False, False, False] and per["min_seam_distance_A"] < 0.95 * per["nn_distance_A"]
+    # bicrystal: the two grains meet again across the x faces, so x is never periodic
+    assert get(shared, "bicrystal")["periodicity"]["pbc"][0] is False
+    # polycrystals: cut at the box faces, atoms on opposite faces nearly overlap (below 1 A here)
+    for key in ("layered", "voronoi3d"):
+        r = get(shared, key)
+        per = r["periodicity"]
+        assert per["pbc"] == [False, False, False] and per["min_seam_distance_A"] < 1.0
+        assert "NOT periodic in x y z" in per["note"] and "boundary s s s" in per["note"]
+        assert per["note"] in format_text(r)
+    # the distance in result.json is the one a periodic reader sees (scipy's periodic tree)
+    from scipy.spatial import cKDTree
+
+    r = get(shared, "voronoi3d")
+    _, pos, *_, box = lib.read_xyz_plain(run_dir(r) / "structure.extxyz")
+    d, _ = cKDTree(np.mod(np.array(pos), box), boxsize=box).query(np.array(pos), k=2)
+    assert r["periodicity"]["min_seam_distance_A"] == pytest.approx(d[:, 1].min(), abs=1e-6)
+
+
+def format_text(result):
+    return "\n".join(lib.main_module().format_build(result).splitlines())
 
 
 def test_from_cif_with_fake_cifsearch_and_orient_from(shared):

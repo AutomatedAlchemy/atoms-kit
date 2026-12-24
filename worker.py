@@ -67,6 +67,10 @@ def main():
     t_build = time.time() - t0
     n = len(built["pos"])
     log(f"{n} atoms ({built['removed']} removed at grain boundaries) in {t_build:.1f} s")
+    cell, basis, _ = core.lattice_arrays(lat)
+    per = core.periodicity(built["pos"], desc["box_A"], desc["min_dist_A"],
+                           core.nearest_neighbour_distance(cell, basis))
+    log(per["note"])
     simrun.write_text("structure.extxyz",
                       core.extxyz_text(built["pos"], built["species_names"], built["species"],
                                        built["grain_id"], built["layer"], desc["box_A"]))
@@ -95,6 +99,7 @@ def main():
         "boundary_removed_frac": built["boundary_removed_frac"],
         "density_ratio_removed": built["density_ratio_removed"],
         "box_A": desc["box_A"],
+        "periodicity": per,
         "kind": desc["kind"],
         "min_dist_A": desc["min_dist_A"],
         "lattice_a_A": lat.get("a_A"),

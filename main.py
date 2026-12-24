@@ -776,7 +776,7 @@ def collect_build(run_dir, job):
            "orientations_measured": s.get("orientations"),
            "outputs": outputs, "checks": checks}
     for key in ("x_direction", "x_axis", "quat", "misorientation_measured_deg", "misorientation_stated_deg",
-                "density_ratio_plain", "density_ratio_removed"):
+                "density_ratio_plain", "density_ratio_removed", "periodicity"):
         if s.get(key) is not None:
             out[key] = s[key]
     if multi and s["density_ratio"] is not None:
@@ -794,6 +794,8 @@ def format_build(result) -> str:
              f"removed at grain boundaries: {result.get('removed_at_boundaries')} "
              f"({100 * (result.get('boundary_removed_frac') or 0.0):.2f} % of the built atoms, "
              f"min_dist {result.get('min_dist_A'):.3g} Å)"]
+    if (result.get("periodicity") or {}).get("note"):
+        lines.append(result["periodicity"]["note"])
     if result.get("quat") is not None:
         lines.append("quaternion (w x y z): " + " ".join(f"{v:.7f}" for v in result["quat"]))
     x_axis = result.get("x_axis") or {}

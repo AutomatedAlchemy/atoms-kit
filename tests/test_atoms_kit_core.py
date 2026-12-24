@@ -479,3 +479,32 @@ def test_bicrystal_axis_names_the_boundary_type():
     with pytest.raises(ValueError):
         core.make_description({"kind": "bicrystal", "box_A": [50, 50, 20], "lattice": lat, "seed": 1,
                                "min_dist_A": 2.0, "theta_deg": 8.0, "axis": "twist"})
+
+
+def _simple_cubic(n, a=2.5):
+    g = np.arange(n[0]) * a, np.arange(n[1]) * a, np.arange(n[2]) * a
+    return np.array(np.meshgrid(*g, indexing="ij")).reshape(3, -1).T
+
+
+def test_periodicity_hand_cases():
+    # simple cubic, a = 2.5: 2 x 2 x 2 atoms in the box 5 x 5 x 5 repeat with period 5, so every
+    # axis is periodic and the distance across a face is a
+    per = core.periodicity(_simple_cubic((2, 2, 2)), [5.0, 5.0, 5.0], 1.75, 2.5)
+    assert per["pbc"] == [True, True, True] and per["periodic"]
+    assert per["min_seam_distance_A"] == pytest.approx(2.5)
+    # z = 4 instead of 5: the atom layers z = 0 and z = 2.5 meet their image at z = 4, 1.5 apart
+    per = core.periodicity(_simple_cubic((2, 2, 2)), [5.0, 5.0, 4.0], 1.75, 2.5)
+    assert per["pbc"] == [True, True, False] and not per["periodic"]
+    assert per["seam_distance_A"]["z"] == pytest.approx(1.5) and per["seam_distance_A"]["x"] == pytest.approx(2.5)
+    assert per["min_seam_distance_A"] == pytest.approx(1.5)
+    assert "NOT periodic in z:" in per["note"] and "1.50 A" in per["note"] and "boundary p p s" in per["note"]
+    # a box 0.1 shorter than the period is still periodic (strain 4 %), 0.25 shorter is not
+    assert core.periodicity(_simple_cubic((2, 2, 2)), [4.9, 5.0, 5.0], 1.75, 2.5)["pbc"][0]
+    assert not core.periodicity(_simple_cubic((2, 2, 2)), [4.75, 5.0, 5.0], 1.75, 2.5)["pbc"][0]
+    # across a corner: the atom at (0, 0) and the atom at (4, 4) meet over the diagonal image
+    # (5, 5) at sqrt(2), a distance no single axis shows
+    pos = np.array([[0.0, 0.0, 0.0], [2.5, 2.5, 0.0], [4.0, 4.0, 0.0]])
+    per = core.periodicity(pos, [5.0, 5.0, 5.0], 1.0, 2.5)
+    assert per["min_seam_distance_A"] == pytest.approx(math.sqrt(2.0))
+    # no atoms
+    assert core.seam_distance(np.zeros((0, 3)), [5, 5, 5], [0], 5.0) is None
