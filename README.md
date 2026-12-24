@@ -1,33 +1,54 @@
 # atoms-kit
 
-Builds atomic structures in which the orientation of every grain is known: a crystal
-block of an element or from a CIF file, one oriented grain, a tilt or twist bicrystal,
-a layered polycrystal (2D Voronoi per layer) and a 3D Voronoi polycrystal. Each run
-writes the structure (`extxyz`, LAMMPS data) together with `grains.json` and
-`truth.json`, so a later simulation or evaluation can be checked against the answer.
+Builds atomic structures in which the orientation of every grain is known: a crystal block
+of an element or from a CIF file, one oriented grain, a tilt or twist bicrystal, a layered
+polycrystal (2D Voronoi per layer) and a 3D Voronoi polycrystal. Each run writes the
+structure (`structure.extxyz`, LAMMPS data) together with `grains.json` and `truth.json`, so a
+later simulation or evaluation can be checked against the answer.
 
 ## Example
 
 [![A 3D Voronoi polycrystal turning once, then a tilt bicrystal panning, atoms coloured by grain_id. Click for the video.](docs/readme_demo.gif)](docs/readme_demo.mp4)
 
-The GIF (10 s, loops) shows two structures the kit built, drawn from their `structure.extxyz`
-with atoms coloured by `grain_id`: an 8-grain gold polycrystal with 29,311 atoms, then a gold
-tilt bicrystal (8 degrees about the beam axis z, boundary plane normal to x) with 14,934 atoms. Click it for the same video as MP4
-([docs/readme_demo.mp4](docs/readme_demo.mp4)). Both runs passed all their checks.
+The GIF (10 s, loops) shows an 8-grain gold polycrystal with 29,311 atoms, then a gold tilt
+bicrystal (8 degrees about z, the direction of the electron beam in a later diffraction
+simulation; boundary plane normal to x) with 14,934 atoms. Atoms are coloured by `grain_id`.
 
 ```bash
 atoms-kit polycrystal --mode voronoi3d --element Au --box 80 80 80 --grains 8 --seed 3 --name demo-poly
 atoms-kit bicrystal --element Au --box 80 80 40 --theta 8 --axis z --seed 1 --name demo-tilt
-# the renderer needs matplotlib (installed below into the engine venv) and ffmpeg;
-# RUNS is the runs folder (default ~/atoms-kit/runs)
+atoms-kit info last --at 5 5              # which grain lies under a beam position
+# the renderer needs matplotlib in the engine venv and ffmpeg; RUNS is the runs folder
 ~/.local/share/atoms-kit/venv/bin/python -m pip install matplotlib
 ~/.local/share/atoms-kit/venv/bin/python examples/render_readme_demo.py RUNS/demo-poly-1 RUNS/demo-tilt-1
+```
+
+The first two commands each make a run folder (`~/atoms-kit/runs/demo-poly-1`,
+`~/atoms-kit/runs/demo-tilt-1`) with `structure.extxyz`, `structure.lmp`, `grains.json` and
+`truth.json`, and check the result (smallest distance, density, number of grains, orientation
+of each grain). `info` prints the grain under a position of the beam, which runs along z.
+
+### With other kits
+
+![atoms-kit builds cells of four metals, mlip-kit computes their energy against the lattice constant](docs/readme_chain.png)
+
+atoms-kit builds the cells, mlip-kit computes the energy at seven volumes and fits the minimum.
+Lattice constants and bulk moduli are results of the model MACE-MPA-0. They are not
+measurements.
+
+```bash
+export ATOMS_KIT_RUNS=./runs-atoms MLIP_KIT_RUNS=./runs-mlip
+for e in Ni Cu Al Ag; do
+  atoms-kit bulk --element $e --size 2 2 2 --name $e                              # 1 s each
+  mlip-kit eos --from atoms-kit:$e-1 --name eos-$e                                # 25 s each
+done
+python examples/render_readme_chain.py ./runs-atoms ./runs-mlip --out docs    # needs numpy and matplotlib
 ```
 
 ## Install
 
 ```bash
-git clone <this repo> ~/atoms-kit && cd ~/atoms-kit
+git clone https://github.com/AutomatedAlchemy/atoms-kit.git ~/atoms-kit && cd ~/atoms-kit
 pip install -r requirements.txt      # cli-tools-kit, for --install only
 python3 main.py setup-venv           # creates the engine venv
 python3 main.py --install            # bash alias `atoms-kit` + Claude Code skill
@@ -35,29 +56,45 @@ source ~/.bashrc
 atoms-kit doctor
 ```
 
+If pip refuses with "externally-managed-environment", skip the `pip install` line and
+`--install`, and run `python3 main.py` instead of the alias, or use a Python environment of
+your own for both.
+
 `setup-venv` creates the engine python at `~/.local/share/atoms-kit/venv` with numpy,
 scipy, ase and spglib (`requirements-engine.txt`). `ATOMS_KIT_PYTHON` names another python
 with these packages and takes precedence. `from-cif REF` (a cifsearch reference such as
 `cod:1559964`) also needs cifsearch: put `cifsearch` on PATH or set `ATOMS_KIT_CIFSEARCH`.
 A local CIF path needs neither.
 
-## Usage
+## Commands
 
-`atoms-kit` is the alias from the install step; without it, run `python3 main.py` instead.
+| Command | What it does |
+|---|---|
+| `bulk` | a crystal block of an element |
+| `from-cif REF\|PATH` | a crystal block from a CIF file or a cifsearch reference |
+| `orient` | one grain in a given orientation filling a box |
+| `bicrystal` | two grains, rotated about z (tilt boundary) or x (twist boundary) |
+| `polycrystal` | layered 2D Voronoi or 3D Voronoi grains |
+| `info RUN\|FILE` | atoms, box, grains, smallest distance, density; `--at X Y` names the grains under a beam position |
+| `convert` | between extxyz, LAMMPS data, CIF, POSCAR and xyz |
+| `doctor`, `setup-venv` | engine python, packages, disk; creates the engine venv |
+| `runs`, `status`, `wait`, `cancel`, `resume`, `collect` | run handling |
+
+Options are in `atoms-kit <command> --help`. `atoms-kit --print-skill` prints the full command
+list. Without the alias, run `python3 main.py` instead of `atoms-kit`. Runs go to
+`~/atoms-kit/runs/` (`ATOMS_KIT_RUNS` changes it).
+
+## Limits
+
+- Above 5 million atoms a build needs `--yes`.
+- The density check is off by several % when a box edge is shorter than about 10 A.
+- `convert` keeps `grain_id` and `layer` only in extxyz.
+- The structures are not relaxed.
+
+## Tests and licence
 
 ```bash
-atoms-kit bulk --element Cu --size 4 4 4
-atoms-kit bicrystal --help         # --axis z: tilt boundary, --axis x: twist boundary
-atoms-kit polycrystal --help
-atoms-kit info last --at 5 5       # which grain lies under a beam position
-atoms-kit doctor                   # engine python, packages, disk
-atoms-kit --print-skill            # the full command list
+python3 -m pytest      # offline, about a minute
 ```
 
-`main.py` uses the standard library only. The builds run in the engine python (see Install).
-Runs go to `~/atoms-kit/runs/` (`ATOMS_KIT_RUNS` changes it).
-`simrun.py` is the simrun template, the same file in every kit.
-
-Tests: `python3 -m pytest` (offline, about a minute).
-
-Licence: MIT.
+MIT.
