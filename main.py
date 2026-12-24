@@ -135,7 +135,7 @@ the result says which value was used. `--structure fcc|bcc|hcp|diamond`, `--c` f
 
 Run folders: `~/atoms-kit/runs/<command>-N/` (env `ATOMS_KIT_RUNS`). Roles in
 result.json: `structure_extxyz`, `structure_lmp`, `grains_json`, `truth_json`.
-Polycrystals are cut at the box faces and are not periodic: result.json `periodicity` has the periodic axes and the smallest distance across the faces, a structure that is not periodic needs `boundary s s s` in LAMMPS, not `p p p`, and `convert` to CIF or POSCAR warns.
+Polycrystals are cut at the box faces and are not periodic, and neither is a bicrystal along x or a block whose box is not a whole number of crystal periods: result.json `periodicity` has the periodic axes and the smallest distance across the faces, a structure that is not periodic needs a non-periodic boundary (`boundary s s s` in LAMMPS), not `p p p`, and `convert` to CIF or POSCAR warns.
 Checks: `min_distance_A` (fail below min_dist - 0.001), `density_ratio` (atoms per
 crystal number density and box volume, each atom weighted by a window that falls from
 1 to 0 over 3 nearest-neighbour distances at every box face; fail outside 0.97-1.01,

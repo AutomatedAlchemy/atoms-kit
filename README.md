@@ -34,20 +34,32 @@ A polycrystal is cut at the box faces, so its faces do not fit together. Read as
 box (the LAMMPS default, `boundary p p p`), atoms on opposite faces can be 0.2 to 0.5 A
 apart, and all checks still pass.
 
-Every build computes the smallest distance across the faces with periodic images. `result.json`
-has it under `periodicity`: `pbc` (the periodic axes), `seam_distance_A` per axis and
-`min_seam_distance_A`. An axis counts as periodic when the distance across its faces is at
-least 0.95 times the nearest-neighbour distance. For a structure that is not periodic, the
-build prints one line with the distance and the LAMMPS setting to use, for example
-`boundary s s s` (non-periodic, shrink-wrapped). The same line is the comment line of
-`structure.lmp`, and `structure.extxyz` carries the matching `pbc` flags.
+Every build computes the smallest distance across the faces with periodic images.
+`result.json` has it under `periodicity`: `pbc` (the periodic axes), `seam_distance_A` per
+axis, `min_seam_distance_A` and `continues` per axis. An axis counts as periodic only when
+all three hold:
 
-- A single crystal is periodic along an axis when the box edge is a whole number of lattice
-  periods there.
-- A bicrystal is never periodic along x, where the two grains meet again across the faces.
-  y and z count as periodic only when the distance says so.
-- `convert` to CIF or POSCAR prints a warning with the smallest distance when the structure
-  is not periodic. The file is still written, but both formats describe a periodic cell.
+- The distance across its faces, with all periodic axes repeated together (so also over the
+  edges and corners), is at least 0.95 times the nearest-neighbour distance and at least the
+  `--min-dist` of the build minus 0.001 A.
+- The crystal continues across the faces: moving every grain by the box edge puts each atom
+  onto an atom of the same species (to within 5 % of the nearest-neighbour distance). A NaCl
+  block cut at half a cell, or an fcc block along [111] with 5 layers, has fine distances and
+  fails here.
+- The arrangement of the grains repeats when the box is repeated. It does not along x for a
+  bicrystal (the two grains meet again across the faces), along x and y for a layer with
+  several grains, along z for several layers, and along every axis for a 3D polycrystal with
+  several grains. y and z of a bicrystal depend on the first two tests.
+
+For a structure that is not periodic, the build prints one line with the distance and the
+LAMMPS setting to use, for example `boundary s s s` (non-periodic, shrink-wrapped). The same
+line is the comment line of `structure.lmp`, and `structure.extxyz` carries the matching
+`pbc` flags.
+
+`convert` to CIF or POSCAR prints a warning with the smallest distance when atoms across the
+box faces are closer than 0.95 times the closest pair inside the box. It also warns when the
+source is a structure of this kit (an extxyz with a `grain_id` column) with a `pbc` flag F.
+The file is still written, but both formats describe a periodic cell.
 
 ### With other kits
 

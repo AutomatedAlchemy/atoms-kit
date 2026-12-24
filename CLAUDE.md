@@ -112,8 +112,9 @@ The command list is the skill text: `main.py --print-skill`.
   in practice bicrystals, fail it. x of a bicrystal is never periodic, whatever the distance
   (`grain_layout_continues`: the two grains meet again across the x faces); y and z follow the
   two tests above. `convert` to CIF or POSCAR
-  warns when that distance is below 0.95 times the closest pair inside the box. Not a check:
-  it does not change the exit code.
+  warns when the smallest distance of the wrapped, periodic structure is below 0.95 times
+  the closest pair inside the box, or when the source is an atoms-kit extxyz (grain_id
+  column) with a pbc F flag. Not a check: it does not change the exit code.
 - `convert` keeps grain_id and layer only in extxyz. Non-orthogonal cells go to CIF and
   POSCAR only.
 - Out of scope: twin, bend, strain, stack, crop, from-truth, relaxation, remote hosts.
