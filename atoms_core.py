@@ -1109,11 +1109,12 @@ def evaluate(pos, gid, desc: dict, n_requested: int, species=None) -> dict:
 
 # ── files ──────────────────────────────────────────────────────────────────
 
-def extxyz_text(pos, species_names, sp, gid, layer, box) -> str:
-    """Extended XYZ: cell = box, pbc false, species, pos, grain_id, layer."""
+def extxyz_text(pos, species_names, sp, gid, layer, box, pbc=(False, False, False)) -> str:
+    """Extended XYZ: cell = box, pbc per axis (default false), species, pos, grain_id, layer."""
     Lx, Ly, Lz = (float(v) for v in box)
+    flags = " ".join("T" if p else "F" for p in pbc)
     head = (f'{len(pos)}\nLattice="{Lx:.7f} 0.0 0.0 0.0 {Ly:.7f} 0.0 0.0 0.0 {Lz:.7f}" '
-            f'Properties=species:S:1:pos:R:3:grain_id:I:1:layer:I:1 pbc="F F F"\n')
+            f'Properties=species:S:1:pos:R:3:grain_id:I:1:layer:I:1 pbc="{flags}"\n')
     names = np.asarray(species_names, dtype=object)[sp]
     lines = ["%s %.7f %.7f %.7f %d %d" % row for row in
              zip(names, pos[:, 0], pos[:, 1], pos[:, 2], gid.tolist(), layer.tolist())]

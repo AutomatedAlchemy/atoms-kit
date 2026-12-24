@@ -533,6 +533,7 @@ def test_periodicity_of_each_structure_kind(shared):
         assert per["pbc"] == [True, True, True] and per["periodic"] is True
         assert per["min_seam_distance_A"] == pytest.approx(per["nn_distance_A"], abs=1e-6)
         assert per["note"].startswith("periodic in x y z")
+        assert 'pbc="T T T"' in (run_dir(r) / "structure.extxyz").read_text().splitlines()[1]
     assert get(shared, "bulk4")["periodicity"]["min_seam_distance_A"] == pytest.approx(4.0 / math.sqrt(2), abs=1e-6)
     # 17 degrees about z in a 40 x 40 x 20.4 box: z (5 cells of a = 4.08) is the only periodic axis
     per = get(shared, "rot17")["periodicity"]
@@ -550,6 +551,11 @@ def test_periodicity_of_each_structure_kind(shared):
         assert per["pbc"] == [False, False, False] and per["min_seam_distance_A"] < 1.0
         assert "NOT periodic in x y z" in per["note"] and "boundary s s s" in per["note"]
         assert per["note"] in format_text(r)
+        folder = run_dir(r)
+        assert 'pbc="F F F"' in (folder / "structure.extxyz").read_text().splitlines()[1]
+        if key == "layered":
+            title = (folder / "structure.lmp").read_text().splitlines()[0]
+            assert title.startswith("# atoms-kit polycrystal") and per["note"] in title and len(title) < 230
     # the distance in result.json is the one a periodic reader sees (scipy's periodic tree)
     from scipy.spatial import cKDTree
 

@@ -73,12 +73,14 @@ def main():
     log(per["note"])
     simrun.write_text("structure.extxyz",
                       core.extxyz_text(built["pos"], built["species_names"], built["species"],
-                                       built["grain_id"], built["layer"], desc["box_A"]))
+                                       built["grain_id"], built["layer"], desc["box_A"],
+                                       pbc=per["pbc"]))
     if p.get("lmp", True):
         simrun.write_text("structure.lmp",
                           core.lmp_text(built["pos"], built["species_names"], built["species"],
                                         desc["box_A"],
-                                        title=f"atoms-kit {p['builder']}, atom id = extxyz index + 1"))
+                                        title=f"atoms-kit {p['builder']}, atom id = extxyz index + 1. "
+                                              + per["note"]))
     simrun.write_json("grains.json", desc)
     simrun.write_json("truth.json", truth_of(desc, lat, built, p))
     t_write = time.time() - t0 - t_build

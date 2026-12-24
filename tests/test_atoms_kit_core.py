@@ -508,3 +508,26 @@ def test_periodicity_hand_cases():
     assert per["min_seam_distance_A"] == pytest.approx(math.sqrt(2.0))
     # no atoms
     assert core.seam_distance(np.zeros((0, 3)), [5, 5, 5], [0], 5.0) is None
+
+
+def test_extxyz_pbc_flags_and_lmp_comment(tmp_path):
+    from ase.io import read
+
+    pos = _simple_cubic((2, 2, 2))
+    sp = np.zeros(len(pos), dtype=np.int64)
+    ids = np.zeros(len(pos), dtype=np.int64)
+    f = tmp_path / "s.extxyz"
+    f.write_text(core.extxyz_text(pos, ["Au"], sp, ids, ids, [5.0, 5.0, 5.0], pbc=[True, False, True]), encoding="utf-8")
+    assert read(str(f)).pbc.tolist() == [True, False, True]
+    assert core.read_extxyz(f)["pbc"] == "T F T"
+    f.write_text(core.extxyz_text(pos, ["Au"], sp, ids, ids, [5.0, 5.0, 5.0]), encoding="utf-8")
+    assert not any(read(str(f)).pbc)
+    # the longest note (three axes, two-digit distances) leaves the comment line of the data
+    # file well below the 256 characters LAMMPS reads from its first line
+    per = core.periodicity(pos, [5.0, 5.0, 4.0], 1.75, 2.5)
+    per.update(pbc=[False, False, False], periodic=False, min_seam_distance_A=10.55, nn_distance_A=12.34)
+    title = "atoms-kit polycrystal --mode voronoi3d, atom id = extxyz index + 1. " + core.periodicity_note(per)
+    assert len(title) < 230 and title.isascii()
+    g = tmp_path / "s.lmp"
+    g.write_text(core.lmp_text(pos, ["Au"], sp, [5.0, 5.0, 5.0], title=title), encoding="utf-8")
+    assert core.read_lmp(g)["box"] == [5.0, 5.0, 5.0] and len(core.read_lmp(g)["pos"]) == 8
