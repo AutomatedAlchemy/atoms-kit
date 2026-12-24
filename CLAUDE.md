@@ -105,7 +105,10 @@ The command list is the skill text: `main.py --print-skill`.
   several %. Atoms within 3 d_nn of a face count less, so damage there shows less.
 - Periodicity (`atoms_core.periodicity`, result.json `periodicity`): an axis is periodic when the
   smallest distance across its faces (periodic images of all periodic axes together) is at
-  least max(0.95 d_nn, min_dist - 0.001). The build cut is not periodic, so polycrystals, and
+  least max(0.95 d_nn, min_dist - 0.001) and the crystal continues across them: moving every
+  grain by the box edge maps each site onto a site of the same species within 0.05 d_nn
+  (`crystal_continuity`; a NaCl block cut at half a cell or an fcc [111] stack that is not a
+  multiple of 3 layers has fine distances and fails here). The build cut is not periodic, so polycrystals, and
   in practice bicrystals, fail it; x of a bicrystal always does. `convert` to CIF or POSCAR
   warns when that distance is below 0.95 times the closest pair inside the box. Not a check:
   it does not change the exit code.

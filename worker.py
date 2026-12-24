@@ -69,7 +69,8 @@ def main():
     log(f"{n} atoms ({built['removed']} removed at grain boundaries) in {t_build:.1f} s")
     cell, basis, _ = core.lattice_arrays(lat)
     per = core.periodicity(built["pos"], desc["box_A"], desc["min_dist_A"],
-                           core.nearest_neighbour_distance(cell, basis))
+                           core.nearest_neighbour_distance(cell, basis),
+                           breaks=core.crystal_continuity(desc))
     log(per["note"])
     simrun.write_text("structure.extxyz",
                       core.extxyz_text(built["pos"], built["species_names"], built["species"],

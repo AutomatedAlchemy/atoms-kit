@@ -510,6 +510,65 @@ def test_periodicity_hand_cases():
     assert core.seam_distance(np.zeros((0, 3)), [5, 5, 5], [0], 5.0) is None
 
 
+def _rocksalt(a=5.64):
+    fcc = [[0, 0, 0], [0, .5, .5], [.5, 0, .5], [.5, .5, 0]]
+    cl = [[.5, 0, 0], [.5, .5, .5], [0, 0, .5], [0, .5, 0]]
+    return {"cell_A": (np.eye(3) * a).tolist(), "basis_frac": fcc + cl, "species": ["Na"] * 4 + ["Cl"] * 4}
+
+
+def _single_periodicity(lat, quat, box):
+    desc = core.make_description({"kind": "single", "box_A": box, "lattice": lat, "seed": 1,
+                                  "min_dist_A": 1.5, "quat": quat})
+    cell, basis, _ = core.lattice_arrays(lat)
+    built = core.build(desc)
+    per = core.periodicity(built["pos"], box, 1.5, core.nearest_neighbour_distance(cell, basis),
+                           breaks=core.crystal_continuity(desc))
+    plain = core.periodicity(built["pos"], box, 1.5, core.nearest_neighbour_distance(cell, basis))
+    return per, plain
+
+
+def test_translation_maps_crystal_hand_cases():
+    # rocksalt: moving by a whole cell, or by half a cell along two axes, maps Na onto Na and
+    # Cl onto Cl; half a cell along one axis, or along all three, swaps the species
+    cell, basis, species = core.lattice_arrays(_rocksalt())
+    for f, expect in (((0, 0, 1), True), ((0, .5, .5), True), ((0, 0, .5), False), ((.5, .5, .5), False)):
+        assert core.translation_maps_crystal(cell, basis, species, f, 0.1) is expect
+    # fcc Au: the same, with one species
+    cell, basis, species = core.lattice_arrays(core.lattice_from_element("Au", a=A))
+    assert core.translation_maps_crystal(cell, basis, species, (0, .5, .5), 0.1)
+    assert not core.translation_maps_crystal(cell, basis, species, (0, 0, .5), 0.1)
+    assert core.translation_maps_crystal(cell, basis, species, (0, 0, 1 + 0.01 / A), 0.1)
+
+
+def test_a_distance_that_is_fine_is_not_enough_for_a_crystal_that_does_not_continue():
+    # NaCl cut at 2.5 cells along z: Na meets Na and Cl meets Cl across the z faces, at the
+    # Na-Cl distance a/2 = 2.82 A, so the distance alone says periodic
+    per, plain = _single_periodicity(_rocksalt(), [1, 0, 0, 0], [16.92, 16.92, 14.1])
+    assert plain["pbc"] == [True, True, True] and plain["min_seam_distance_A"] == pytest.approx(2.82)
+    assert per["pbc"] == [True, True, False] and per["continues"] == {"x": True, "y": True, "z": False}
+    assert per["min_seam_distance_A"] == pytest.approx(2.82)
+    assert per["note"].startswith("NOT periodic in z: smallest distance across the faces 2.82 A;")
+    assert "does not continue across the z faces" in per["note"] and "boundary p p s" in per["note"]
+    # 3 cells along z: periodic
+    per, _ = _single_periodicity(_rocksalt(), [1, 0, 0, 0], [16.92, 16.92, 16.92])
+    assert per["pbc"] == [True, True, True] and per["continues"] == {"x": True, "y": True, "z": True}
+
+
+def test_fcc_111_stacking_fault_at_the_face():
+    # fcc along [111] repeats after three layers of d = a / sqrt(3). 5 layers leave a stacking
+    # fault at the z faces with every distance equal to d_nn; 6 layers fit. x = [1 -1 0] has
+    # period a / sqrt(2), y = [1 1 -2] has period a sqrt(6) / 2.
+    lat = core.lattice_from_element("Au", a=A)
+    R, _, _ = core.zone_rotation(np.asarray(lat["cell_A"]), [1, 1, 1], [1, -1, 0])
+    q = core.matrix_to_quat(R).tolist()
+    box = [10 * A / math.sqrt(2), 6 * A * math.sqrt(6) / 2, 5 * A / math.sqrt(3)]
+    per, plain = _single_periodicity(lat, q, box)
+    assert plain["pbc"] == [True, True, True] and plain["min_seam_distance_A"] == pytest.approx(A / math.sqrt(2), abs=1e-6)
+    assert per["pbc"] == [True, True, False] and "does not continue across the z faces" in per["note"]
+    box[2] = 6 * A / math.sqrt(3)
+    assert _single_periodicity(lat, q, box)[0]["pbc"] == [True, True, True]
+
+
 def test_extxyz_pbc_flags_and_lmp_comment(tmp_path):
     from ase.io import read
 

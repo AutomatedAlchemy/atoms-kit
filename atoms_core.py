@@ -825,17 +825,58 @@ def seam_distance(pos, box, axes, reach: float):
     return best
 
 
-def periodicity(pos, box, min_dist: float, d_nn: float) -> dict:
+def translation_maps_crystal(cell, basis, species, f, tol_A: float) -> bool:
+    """True when moving the infinite crystal by the crystal fraction f (a vector in units of the
+    cell rows) puts every site onto a site of the same species, up to tol_A."""
+    basis = np.asarray(basis, dtype=float).reshape(-1, 3)
+    cell = np.asarray(cell, dtype=float)
+    species = list(species)
+    for i in range(len(basis)):
+        d = basis[i] + np.asarray(f, dtype=float) - basis          # to every site, in fractions
+        d -= np.round(d)
+        miss = np.linalg.norm(d @ cell, axis=1)
+        ok = [j for j in range(len(basis)) if species[j] == species[i]]
+        if not (miss[ok] <= tol_A).any():
+            return False
+    return True
+
+
+def crystal_continuity(desc: dict) -> list:
+    """Per axis: does every grain continue across the box faces on that axis? A grain does
+    when moving its crystal by the box edge puts each atom onto an atom of the same species
+    (within 5 % of d_nn). Returns three entries, None for yes and "crystal" for no."""
+    box = np.asarray(desc["box_A"], dtype=float)
+    cell, basis, species = lattice_arrays(desc["lattice"])
+    tol = (1.0 - SEAM_FRACTION) * nearest_neighbour_distance(cell, basis)
+    inv = np.linalg.inv(cell.T)
+    out = [None, None, None]
+    for g in desc["grains"]:
+        R = quat_to_matrix(g["quat"])
+        for a in range(3):
+            if out[a] is None:
+                t = np.zeros(3)
+                t[a] = box[a]
+                if not translation_maps_crystal(cell, basis, species, inv @ (R.T @ t), tol):
+                    out[a] = "crystal"
+    return out
+
+
+def periodicity(pos, box, min_dist: float, d_nn: float, breaks=None) -> dict:
     """Which axes of the box can be read as periodic. An axis counts as periodic when the
     smallest distance across its two faces, with all periodic axes repeated together, is at
-    least 0.95 d_nn (the crystal's nearest-neighbour distance) and at least min_dist - 1e-3.
+    least 0.95 d_nn (the crystal's nearest-neighbour distance) and at least min_dist - 1e-3,
+    and when `breaks` (per axis: None, or why the crystal does not continue there, see
+    crystal_continuity) is None for it. breaks=None leaves out that test.
     Returns pbc (3 bools), periodic (all three), seam_distance_A per axis (that axis alone),
     min_seam_distance_A (all three axes repeated: what a box periodic in every direction
-    would see), nn_distance_A and note (one line, ASCII)."""
+    would see), nn_distance_A, distance_limit_A, continues (per axis, when `breaks` is given),
+    break_reason (the axes where it does not, with the reason) and note (one line, ASCII)."""
     limit = max(SEAM_FRACTION * float(d_nn), float(min_dist) - 1e-3)
     reach = 2.0 * max(float(d_nn), float(min_dist))
+    breaks_given = breaks is not None
+    breaks = list(breaks) if breaks_given else [None, None, None]
     single = [seam_distance(pos, box, [a], reach) for a in range(3)]
-    axes = [a for a in range(3) if single[a] is not None and single[a] >= limit]
+    axes = [a for a in range(3) if single[a] is not None and single[a] >= limit and breaks[a] is None]
     while axes:
         joint = seam_distance(pos, box, axes, reach)
         if joint is None or joint >= limit:
@@ -845,7 +886,10 @@ def periodicity(pos, box, min_dist: float, d_nn: float) -> dict:
     out = {"pbc": pbc, "periodic": all(pbc),
            "seam_distance_A": {AXIS_NAMES[a]: single[a] for a in range(3)},
            "min_seam_distance_A": seam_distance(pos, box, [0, 1, 2], reach),
-           "nn_distance_A": float(d_nn)}
+           "nn_distance_A": float(d_nn), "distance_limit_A": limit}
+    if breaks_given:
+        out["continues"] = {AXIS_NAMES[a]: breaks[a] is None for a in range(3)}
+        out["break_reason"] = {AXIS_NAMES[a]: breaks[a] for a in range(3) if breaks[a]}
     out["note"] = periodicity_note(out)
     return out
 
@@ -858,9 +902,19 @@ def periodicity_note(per: dict) -> str:
     if per["periodic"]:
         return f"periodic in x y z, smallest distance across the faces {dist_text}"
     boundary = " ".join("p" if p else "s" for p in per["pbc"])
-    return (f"NOT periodic in {no}: across the faces atoms are as close as {dist_text} "
-            f"(nearest neighbours {per['nn_distance_A']:.2f} A). LAMMPS: boundary {boundary} "
-            f"(s = shrink-wrapped)")
+    breaks = per.get("break_reason") or {}
+    seam = per.get("seam_distance_A") or {}
+    limit = per.get("distance_limit_A", 0.0)
+    close = [a for a in AXIS_NAMES if a in no and (a not in breaks or (seam.get(a) or 0.0) < limit)]
+    if close or not breaks:
+        why = (f"across the faces atoms are as close as {dist_text} "
+               f"(nearest neighbours {per['nn_distance_A']:.2f} A)")
+    else:
+        why = f"smallest distance across the faces {dist_text}"
+    broken = " ".join(a for a in AXIS_NAMES if a in breaks and a not in close)
+    if broken:
+        why += f"; the crystal does not continue across the {broken} faces"
+    return f"NOT periodic in {no}: {why}. LAMMPS: boundary {boundary} (s = shrink-wrapped)"
 
 
 def kabsch(src, dst) -> np.ndarray:
