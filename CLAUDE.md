@@ -37,8 +37,8 @@ The command list is the skill text: `main.py --print-skill`.
 - Lattice cell rows a1, a2, a3 in lower-triangular form (a1 along x). Crystal position
   `(n + b) @ cell`; lab position `R(q) @ that + origin_A`.
 - Outputs per run (roles): `structure_extxyz` (species, pos, grain_id, layer; cell = box,
-  pbc F), `structure_lmp` (atom_style atomic, id = extxyz index + 1, types alphabetical,
-  Masses), `grains_json` (version 1, plus `origin_A` per grain, enough to rebuild),
+  pbc per axis from `periodicity`), `structure_lmp` (atom_style atomic, id = extxyz index + 1, types alphabetical,
+  Masses; comment line = the periodicity note), `grains_json` (version 1, plus `origin_A` per grain, enough to rebuild),
   `truth_json` (phases also carry `cell_A`, `basis_frac`, `species` and
   `crystal_frame: a1_along_x_a2_in_xy`). `--no-lmp` drops `structure.lmp`.
 - `lattice.element` is null for a lattice with more than one species; `lattice.formula`
@@ -103,6 +103,12 @@ The command list is the skill text: `main.py --print-skill`.
   (indicative, one thread).
 - The density window needs room: for box edges below about 10 Å its error reaches
   several %. Atoms within 3 d_nn of a face count less, so damage there shows less.
+- Periodicity (`atoms_core.periodicity`, result.json `periodicity`): an axis is periodic when the
+  smallest distance across its faces (periodic images of all periodic axes together) is at
+  least max(0.95 d_nn, min_dist - 0.001). The build cut is not periodic, so polycrystals, and
+  in practice bicrystals, fail it; x of a bicrystal always does. `convert` to CIF or POSCAR
+  warns when that distance is below 0.95 times the closest pair inside the box. Not a check:
+  it does not change the exit code.
 - `convert` keeps grain_id and layer only in extxyz. Non-orthogonal cells go to CIF and
   POSCAR only.
 - Out of scope: twin, bend, strain, stack, crop, from-truth, relaxation, remote hosts.

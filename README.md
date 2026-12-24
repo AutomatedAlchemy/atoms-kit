@@ -28,6 +28,27 @@ The first two commands each make a run folder (`~/atoms-kit/runs/demo-poly-1`,
 `truth.json`, and check the result (smallest distance, density, number of grains, orientation
 of each grain). `info` prints the grain under a position of the beam, which runs along z.
 
+### Periodic or not
+
+A polycrystal is cut at the box faces, so its faces do not fit together. Read as a periodic
+box (the LAMMPS default, `boundary p p p`), atoms on opposite faces can be 0.2 to 0.5 A
+apart, and all checks still pass.
+
+Every build computes the smallest distance across the faces with periodic images. `result.json`
+has it under `periodicity`: `pbc` (the periodic axes), `seam_distance_A` per axis and
+`min_seam_distance_A`. An axis counts as periodic when the distance across its faces is at
+least 0.95 times the nearest-neighbour distance. For a structure that is not periodic, the
+build prints one line with the distance and the LAMMPS setting to use, for example
+`boundary s s s` (non-periodic, shrink-wrapped). The same line is the comment line of
+`structure.lmp`, and `structure.extxyz` carries the matching `pbc` flags.
+
+- A single crystal is periodic along an axis when the box edge is a whole number of lattice
+  periods there.
+- A bicrystal is never periodic along x, where the two grains meet again across the faces.
+  y and z count as periodic only when the distance says so.
+- `convert` to CIF or POSCAR prints a warning with the smallest distance when the structure
+  is not periodic. The file is still written, but both formats describe a periodic cell.
+
 ### With other kits
 
 ![atoms-kit builds cells of four metals, mlip-kit computes their energy against the lattice constant](docs/readme_chain.png)
