@@ -158,7 +158,8 @@ def cmd_convert(src: str, dst: str) -> dict:
         atoms = Atoms(symbols=species, positions=pos, cell=cell, pbc=True)
         write(dst, atoms, format="vasp" if fmt == "poscar" else "cif")
         if fmt_of(src) in ("extxyz", "xyz", "lmp"):
-            warning = _seam_warning(src, fmt, pos, box)
+            warning = _seam_warning(src, fmt, pos, box, pbc=d.get("pbc"),
+                                    from_atoms_kit=d.get("grain_id") is not None)
     out = {"src": src, "dst": dst, "format": fmt, "n_atoms": len(pos), "kept": kept}
     if warning:
         out["warning"] = warning
@@ -177,21 +178,26 @@ def _periodic_min_distance(pos, box) -> float:
     return float(d[:, 1].min())
 
 
-def _seam_warning(src, fmt, pos, box):
+def _seam_warning(src, fmt, pos, box, pbc=None, from_atoms_kit=False):
     """Text when the structure read as periodic in its box has atoms closer than 0.95 times
     the closest pair inside the box, so the periodic cell that CIF and POSCAR write is wrong
     at the faces. Atoms outside 0..box (a structure centred on the origin) count at their
-    wrapped place. None otherwise."""
+    wrapped place. Also a text when the source is an atoms-kit file (it has a grain_id column)
+    whose pbc flags say F on some axis: its builder found the structure not periodic there.
+    None otherwise."""
     if box is None or len(pos) < 2 or min(box) <= 0:
         return None
     inside = core.min_distance(pos)
     seam = _periodic_min_distance(pos, box)
-    if seam >= 0.95 * inside:
+    flagged = " ".join("xyz"[a] for a in range(3) if not pbc[a]) if from_atoms_kit and pbc is not None and len(pbc) == 3 else ""
+    if seam >= 0.95 * inside and not flagged:
         return None
-    return (f"{os.path.basename(src)} is not periodic: with periodic images, atoms are as close as "
+    lead = (f"{os.path.basename(src)} is marked not periodic in {flagged} (pbc flag F)" if flagged
+            else f"{os.path.basename(src)} is not periodic")
+    return (f"{lead}: with periodic images, atoms are as close as "
             f"{seam:.2f} A (across the box faces), and the closest pair inside the box is {inside:.2f} A. "
             f"{'CIF' if fmt == 'cif' else 'POSCAR'} can only describe a periodic cell, so the "
-            f"converted file has atoms that close at its faces.")
+            f"converted file {'has atoms that close at its faces' if seam < 0.95 * inside else 'is periodic in all three directions'}.")
 
 
 def _write(path, text):

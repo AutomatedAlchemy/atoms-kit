@@ -57,6 +57,8 @@ BUILDS = {
     "voronoi3d": ("main", list(VORONOI), None),
     "bicrystal": ("main", ["bicrystal", "--element", "Au", "--box", str(2 * BX), "61.2", "40.8", "--theta", "10",
                            "--axis", "z", "--quat0", "1", "0", "0", "0"], None),
+    "bi_seed7": ("main", ["bicrystal", "--element", "Au", "--box", "80", "16.32", "16.32", "--theta", "0",
+                          "--axis", "z", "--quat0", "1", "0", "0", "0", "--seed", "7"], None),
     "rot17": ("main", ["orient", "--element", "Au", "--a", "4.08", "--rotate-z", "17", "--box", "40", "40", "20.4"],
               None),
     "zone112": ("main", ["orient", "--element", "Au", "--zone", "1", "1", "2", "--box", *map(str, BOX_112)], None),
@@ -598,6 +600,22 @@ def test_convert_warns_for_a_polycrystal_and_keeps_working(shared, env):
     d, _ = cKDTree(np.mod(centred, box), boxsize=box).query(np.mod(centred, box), k=2)
     out = tool.cmd_convert("centred.extxyz", "centred.cif")
     assert f"as close as {d[:, 1].min():.2f} A" in out["warning"]
+    # a bicrystal whose grain boundary pair inside is as close as the pair across the faces: no
+    # closer pair across the faces, but the build said "not periodic", so convert says so too
+    r7 = get(shared, "bi_seed7")
+    assert r7["periodicity"]["pbc"] != [True, True, True]
+    out = tool.cmd_convert(str(run_dir(r7) / "structure.extxyz"), "seed7.cif")
+    assert "marked not periodic in" in out["warning"] and "(pbc flag F)" in out["warning"]
+    flat = Path("good_f.extxyz")
+    flat.write_text(Path(good).read_text().replace('pbc="T T T"', 'pbc="F F F"'), encoding="utf-8")
+    assert "marked not periodic in x y z" in tool.cmd_convert(str(flat), "good_f.cif")["warning"]
+    # an extxyz from elsewhere (no grain_id column) with pbc F, such as a slab, is not warned about
+    from ase.build import bulk
+    from ase.io import write
+
+    write("slab.extxyz", bulk("Au", cubic=True).repeat((3, 3, 3)), format="extxyz")
+    Path("slab.extxyz").write_text(Path("slab.extxyz").read_text().replace('pbc="T T T"', 'pbc="F F F"'), encoding="utf-8")
+    assert "warning" not in tool.cmd_convert("slab.extxyz", "slab.cif")
     # the pbc flags of an extxyz survive an extxyz to extxyz conversion
     tool.cmd_convert(good, "again.extxyz")
     assert 'pbc="T T T"' in Path("again.extxyz").read_text().splitlines()[1]
