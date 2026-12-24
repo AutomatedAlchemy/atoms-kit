@@ -80,8 +80,7 @@ def main():
         simrun.write_text("structure.lmp",
                           core.lmp_text(built["pos"], built["species_names"], built["species"],
                                         desc["box_A"],
-                                        title=f"atoms-kit {p['builder']}, atom id = extxyz index + 1. "
-                                              + per["note"]))
+                                        title=core.lmp_title(p["builder"], per["note"])))
     simrun.write_json("grains.json", desc)
     simrun.write_json("truth.json", truth_of(desc, lat, built, p))
     t_write = time.time() - t0 - t_build

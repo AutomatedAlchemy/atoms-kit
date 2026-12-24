@@ -1193,6 +1193,14 @@ def extxyz_text(pos, species_names, sp, gid, layer, box, pbc=(False, False, Fals
     return head + "\n".join(lines) + ("\n" if lines else "")
 
 
+def lmp_title(builder: str, note: str, limit: int = 240) -> str:
+    """Comment line of a LAMMPS data file: the builder, how atom ids are numbered and the
+    periodicity note. LAMMPS reads at most 255 characters of its first line; when the full
+    line is longer than `limit`, the note alone is used so that its LAMMPS setting is kept."""
+    title = f"atoms-kit {builder}, atom id = extxyz index + 1. {note}"
+    return title if len(title) <= limit else note
+
+
 def lmp_text(pos, species_names, sp, box, title="atoms-kit structure") -> str:
     """LAMMPS data file, atom_style atomic. Types by element symbol in alphabetical order
     (species_names must be sorted); atom id = index + 1."""

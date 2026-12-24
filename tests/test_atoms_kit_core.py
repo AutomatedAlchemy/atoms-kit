@@ -624,8 +624,14 @@ def test_extxyz_pbc_flags_and_lmp_comment(tmp_path):
     # file well below the 256 characters LAMMPS reads from its first line
     per = core.periodicity(pos, [5.0, 5.0, 4.0], 1.75, 2.5)
     per.update(pbc=[False, False, False], periodic=False, min_seam_distance_A=10.55, nn_distance_A=12.34)
-    title = "atoms-kit polycrystal --mode voronoi3d, atom id = extxyz index + 1. " + core.periodicity_note(per)
+    note = core.periodicity_note(per)
+    title = core.lmp_title("polycrystal --mode voronoi3d", note)
+    assert title == "atoms-kit polycrystal --mode voronoi3d, atom id = extxyz index + 1. " + note
     assert len(title) < 230 and title.isascii()
+    # a longer note does not fit after that prefix: the note alone is kept, with its LAMMPS setting
+    long_note = note.replace(". LAMMPS", "; the crystal does not continue across the z faces. LAMMPS")
+    assert core.lmp_title("polycrystal --mode voronoi3d", long_note) == long_note
+    assert len(core.lmp_title("bicrystal", note)) < 230
     g = tmp_path / "s.lmp"
     g.write_text(core.lmp_text(pos, ["Au"], sp, [5.0, 5.0, 5.0], title=title), encoding="utf-8")
     assert core.read_lmp(g)["box"] == [5.0, 5.0, 5.0] and len(core.read_lmp(g)["pos"]) == 8
