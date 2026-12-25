@@ -322,7 +322,7 @@ def _triplet(text: str, whole: str) -> tuple:
             factor = -1 if sign == "-" else 1
             if term in ("x", "y", "z"):
                 matrix[i, "xyz".index(term)] += factor
-            elif re.fullmatch(r"\d+(?:/\d+)?", term):
+            elif re.fullmatch(r"\d+(?:/\d+)?", term) and int((term + "/1").split("/")[1]) > 0:
                 value = Fraction(term) * 12
                 if value.denominator != 1:
                     raise ValueError(f"not a Hall symbol: {whole!r}")
@@ -376,7 +376,7 @@ def hall_operations(text: str) -> frozenset:
         gens.append((-eye, np.zeros(3, dtype=int)))
     previous_n, first_axis = None, None
     for idx, token in enumerate(tokens[1:]):
-        match = re.fullmatch(r"(-?)([1-6])([1-5]?)([xyz'\"*]?)([abcnuvwd]*)([1-5]?)", token)
+        match = re.fullmatch(r"(-?)([12346])([1-5]?)([xyz'\"*]?)([abcnuvwd]*)([1-5]?)", token)
         if not match:
             raise ValueError(f"not a Hall symbol: {text!r}")
         negative, n, screw1, axis, letters, screw2 = match.groups()

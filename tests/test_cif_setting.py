@@ -632,3 +632,15 @@ def test_a_real_operation_list_next_to_a_placeholder_is_not_checked_against_z(tm
     header = "_space_group_IT_number 14\n_cell_formula_units_Z 8\n_chemical_formula_sum O\n_space_group_symop_operation_xyz ?\n" \
              + _operation_loop("_symmetry_equiv_pos_as_xyz", 14, 1)
     assert len(read(tmp_path, cif_text(MONO, header, [ATOM]))) == 4
+
+
+@pytest.mark.parametrize("hall", ["P 5", "P 5z", "-P 5", "P 2yn (x+1/0,y,z)", "-P 2ybc (x-z,y,z+3/0)"])
+def test_a_hall_symbol_with_a_five_fold_rotation_or_a_zero_denominator_is_refused_by_name(tmp_path, hall):
+    with pytest.raises(ValueError) as info:
+        cs.hall_operations(hall)
+    assert not isinstance(info.value, (KeyError, ZeroDivisionError))
+    assert f"'{hall}'" in str(info.value)
+    alone = refusal(tmp_path, cif_text(MONO, f"_space_group_name_Hall '{hall}'", [ATOM]))
+    assert f"'{hall}'" in alone and "Hall symbol" in alone
+    beside = refusal(tmp_path, cif_text(MONO, f"_space_group_IT_number 14\n_space_group_name_Hall '{hall}'", [ATOM]))
+    assert f"'{hall}'" in beside and "Hall symbol" in beside and "cannot be read" in beside
