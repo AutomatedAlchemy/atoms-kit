@@ -163,8 +163,10 @@ def cmd_convert(src: str, dst: str) -> dict:
         atoms = Atoms(symbols=species, positions=pos, cell=cell, pbc=True)
         write(dst, atoms, format="vasp" if fmt == "poscar" else "cif")
         if fmt_of(src) in ("extxyz", "xyz", "lmp"):
+            gid = d.get("grain_id")
+            # convert writes grain_id -1 for a foreign file, so only real grain ids count as a kit build
             warning = _seam_warning(src, fmt, pos, box, pbc=d.get("pbc"),
-                                    from_atoms_kit=d.get("grain_id") is not None)
+                                    from_atoms_kit=gid is not None and bool(np.any(np.asarray(gid) >= 0)))
     out = {"src": src, "dst": dst, "format": fmt, "n_atoms": len(pos), "kept": kept}
     if warning:
         out["warning"] = warning
@@ -187,7 +189,7 @@ def _seam_warning(src, fmt, pos, box, pbc=None, from_atoms_kit=False):
     """Text when the structure read as periodic in its box has atoms closer than 0.95 times
     the closest pair inside the box, so the periodic cell that CIF and POSCAR write is wrong
     at the faces. Atoms outside 0..box (a structure centred on the origin) count at their
-    wrapped place. Also a text when the source is an atoms-kit file (it has a grain_id column)
+    wrapped place. Also a text when the source is an atoms-kit file (it has real grain ids, 0 or more)
     whose pbc flags say F on some axis: its builder found the structure not periodic there.
     None otherwise."""
     if box is None or len(pos) < 2 or min(box) <= 0:

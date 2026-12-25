@@ -644,6 +644,21 @@ def test_convert_warns_for_a_polycrystal_and_keeps_working(shared, env):
     assert 'pbc="F F F"' in Path("prim_out.extxyz").read_text().splitlines()[1]
 
 
+def test_convert_does_not_take_a_converted_foreign_file_for_a_kit_build(env):
+    from ase.build import bulk
+    from ase.io import write
+
+    tool = lib.load("tool", "atoms_tool.py")
+    write("au.vasp", bulk("Au", cubic=True).repeat((2, 2, 2)), format="vasp")
+    tool.cmd_convert("au.vasp", "au.lmp")
+    for source in ("au.vasp", "au.lmp"):
+        # the extxyz written from a foreign file has a grain_id column of -1 and no pbc flags set
+        tool.cmd_convert(source, "foreign.extxyz")
+        assert 'pbc="F F F"' in Path("foreign.extxyz").read_text().splitlines()[1]
+        for name in ("foreign.cif", "foreign.vasp"):
+            assert "warning" not in tool.cmd_convert("foreign.extxyz", name), (source, name)
+
+
 def test_from_cif_with_fake_cifsearch_and_orient_from(shared):
     # [100] along z; lab x = [001] (shortest normal direction, c < a*sqrt(3)). Hand plane
     # periods: along x c/2, along y a*sqrt(3)/2 (two planes each), along z a/2; box just
