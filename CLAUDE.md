@@ -40,6 +40,7 @@ The command list is the skill text: `main.py --print-skill`.
   IT coordinate system code, Hall symbol) or the file is refused (`CifRefused`, a `ValueError`): two
   origin choices, an R group whose cell does not decide, a non-standard axis setting. Z and the formula
   sum are compared with the atom count. A monoclinic cell with a unique axis other than b is refused.
+  A stated cell choice of a monoclinic group is read when ASE has it, else refused.
   A type symbol in capitals (`SI`) is refused. A label-only file with a label that can mean two elements
   (`HO1`) is read when its formula sum names the elements ASE reads, else refused. `info` and `convert`
   read CIF through the same function.

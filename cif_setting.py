@@ -12,7 +12,9 @@ Standard library, numpy and ASE only. This file is the same in atoms-kit and mli
    the rhombohedral ones. When the file does not say which setting applies and the group has
    more than one, when the symbol names an axis setting that ASE would replace by the
    standard one, or when the cell of a monoclinic group has another unique axis than b, the
-   file is refused with `CifRefused`. An operation item that holds only '?' or '.' is no list. When the file states `_cell_formula_units_Z`
+   file is refused with `CifRefused`. An operation item that holds only '?' or '.' is no list. A stated cell choice of a monoclinic
+   group is read when ASE has it (the item for setting, `:1` `:2` `:b1` `:b2` on the symbol, code `b1` `b2`),
+   else refused; a plain code `b` names the unique axis only. When the file states `_cell_formula_units_Z`
    and a formula sum, the atom count per element has to agree with them.
 3. An element symbol written in capitals (`SI`), which ASE reads as its first letter (S),
    is refused. A label that is only an atom name (`OW`, `CA1` next to `Si1`) is not. A file with
@@ -357,16 +359,30 @@ def _cell_axes(block):
     return None
 
 
+def _mono_state(no: int, text: str, what: str, digits: bool):
+    """What a cell choice written as b, b1, b2, b3 (also 1 and 2 when `digits`) says about the setting of
+    the monoclinic group `no`: ('set', n), ('bad', why) or None. A plain b names the unique axis only. For a group
+    without cell choices it is the one setting, for the others it says nothing about the cell choice."""
+    c = text.strip().strip("'\"").lower()
+    free = no in MONO_NO_CELL_CHOICE
+    if c == "b":
+        return ("set", 1) if free else None
+    match = re.fullmatch(r"(b?)([123])" if digits else r"(b)([123])", c)
+    if not match:
+        return "bad", f"the {what} '{c}'"
+    letter, n = match.group(1), int(match.group(2))
+    if free:
+        if letter or n == 1:
+            return "set", 1
+    elif n in _settings_of(no):
+        return "set", n
+    return "bad", f"the {what} '{c}', which is no setting of this group with the unique axis b in ASE"
+
+
 def _code_state(no: int, kind: str, code: str):
     c = code.strip().strip("'\"").lower()
     if kind == "mono":
-        if c == "b":
-            return ("set", 1) if no in MONO_NO_CELL_CHOICE else None
-        if c in ("b1", "b2", "b3") and no in MONO_NO_CELL_CHOICE:
-            return "set", 1
-        if c == "b1" or c == "b2" and len(_settings_of(no)) == 2:
-            return "set", int(c[1])
-        return "bad", f"the coordinate system code '{c}'"
+        return _mono_state(no, c, "coordinate system code", False)
     if kind == "rhomb":
         return ("set", 1 if c == "h" else 2) if c in ("h", "r") else None
     match = re.fullmatch(r"([12]?)(abc|ba-c|cab|-cba|bca|a-cb)?", c) if no in ORTHO_GROUPS else None
@@ -387,10 +403,13 @@ def _statements(block, no, symbol):
         out.append((f"the symbol '{symbol}'", ("set", int(suffix))))
     if suffix is not None and kind == "rhomb" and suffix in ("h", "r"):
         out.append((f"the symbol '{symbol}'", ("set", 1 if suffix == "h" else 2)))
+    if suffix is not None and kind == "mono":
+        out.append((f"the suffix of the symbol '{symbol}'", _mono_state(no, suffix, "setting", True)))
     if base and (suffix is None or no in MONO_GROUPS or no in ORTHO_GROUPS):
         state = _symbol_state(no, base)
         if state:
-            out.append((f"the symbol '{symbol}'", state))
+            out.append((f"the symbol '{symbol}'" if suffix is None else
+                        f"the cell choice named in the symbol '{symbol}'", state))
     code = _first(block, CODE_TAGS)
     if code is not None:
         state = _code_state(no, kind, _text(code))
@@ -406,11 +425,16 @@ def _statements(block, no, symbol):
             found = _hall_match(ops, {no})
             out.append((f"the Hall symbol '{_text(hall)}'",
                         ("set", found[0][1]) if found else ("bad", "this Hall symbol")))
-    if SETTING_TAG in block and kind in ("origin", "rhomb"):
-        try:
-            out.append(("the item _symmetry_space_group_setting", ("set", int(_text(block[SETTING_TAG])))))
-        except ValueError:
-            pass
+    if SETTING_TAG in block:
+        text = _text(block[SETTING_TAG])
+        if kind == "mono":
+            state = _mono_state(no, text, "setting", True)
+        else:
+            number = int(text) if re.fullmatch(r"\d+", text) else None
+            state = ("set", number) if number in _settings_of(no) else ("bad", f"the setting '{text}', which ASE "
+                                                                         f"does not have for this group")
+        if state:
+            out.append(("the item _symmetry_space_group_setting", state))
     system = _text(_first(block, SYSTEM_TAGS)).lower() if _first(block, SYSTEM_TAGS) is not None else ""
     if kind == "rhomb" and system in ("hexagonal", "rhombohedral"):
         out.append((f"the crystal system '{system}'", ("set", 1 if system == "hexagonal" else 2)))
@@ -497,11 +521,6 @@ def _fixed_block(block):
         if not found:
             return block
         no = found[0][0]
-        if _kind(no) in ("origin", "rhomb", "mono"):
-            tags = dict(block._tags)
-            tags["_symmetry_int_tables_number"] = no
-            tags[SETTING_TAG] = found[0][1]
-            return CIFBlock(block.name, tags)
     setting = _setting_of(block, no, symbol)
     if _kind(no) in ("plain", "ortho") and _number_of(block) == no:
         return block

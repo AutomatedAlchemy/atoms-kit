@@ -318,3 +318,92 @@ def test_plain_b_as_coordinate_system_code_names_the_unique_axis_only(tmp_path, 
     plain = read(tmp_path, cif_text(MONO, f"_space_group_IT_number {no}", atoms))
     coded = read(tmp_path, cif_text(MONO, f"_space_group_IT_number {no}\n_space_group.IT_coordinate_system_code b", atoms))
     assert sorted_frac(coded) == sorted_frac(plain)
+
+
+TWO_CHOICES = (5, 7, 8, 9, 12, 13, 14, 15)
+SET_TWO = {"tag": "_space_group_IT_number {no}\n_symmetry_space_group_setting 2",
+           "suffix": "_symmetry_space_group_name_H-M '{symbol} :2'",
+           "suffix_b": "_symmetry_space_group_name_H-M '{symbol} :b2'",
+           "code": "_space_group_IT_number {no}\n_space_group.IT_coordinate_system_code b2",
+           "code_and_plain_b": "_space_group_IT_number {no}\n_symmetry_space_group_setting 2\n"
+                               "_space_group.IT_coordinate_system_code b"}
+
+
+@pytest.mark.parametrize("how", sorted(SET_TWO))
+@pytest.mark.parametrize("no", TWO_CHOICES)
+def test_monoclinic_cell_choice_two_is_honoured_when_stated(tmp_path, no, how):
+    atoms = ["O1 O 0.1 0.2 0.3"]
+    header = SET_TWO[how].format(no=no, symbol=cs._symbol_of(no, 2))
+    listed = read(tmp_path, cif_text(MONO, f"_symmetry_Int_Tables_number {no}", atoms, ops=op_strings(no, 2)))
+    got = read(tmp_path, cif_text(MONO, header, atoms))
+    assert len(got) == len(listed) and sorted_frac(got) == sorted_frac(listed)
+    if no in (14, 15):
+        first = read(tmp_path, cif_text(MONO, f"_symmetry_Int_Tables_number {no}", atoms, ops=op_strings(no, 1)))
+        assert sorted_frac(got) != sorted_frac(first)
+
+
+def test_monoclinic_setting_two_of_ase_is_that_of_spglib():
+    spglib = pytest.importorskip("spglib")
+    seen = set()
+    for hall in range(1, 531):
+        info = spglib.get_spacegroup_type(hall)
+        if info.number in TWO_CHOICES and info.choice == "b2":
+            db = spglib.get_symmetry_from_database(hall)
+            want = {(tuple(int(x) for x in r.ravel()), tuple(int(x) % 12 for x in np.rint(t * 12)))
+                    for r, t in zip(db["rotations"], db["translations"])}
+            assert cs._ase_ops(info.number, 2) == want
+            seen.add(info.number)
+    assert seen == set(TWO_CHOICES)
+
+
+@pytest.mark.parametrize("header,part", [
+    ("_space_group_IT_number 14\n_symmetry_space_group_setting 3", "'3'"),
+    ("_space_group_IT_number 14\n_space_group.IT_coordinate_system_code b3", "'b3'"),
+    ("_symmetry_space_group_name_H-M 'P 21/c :b3'", "'b3'"),
+    ("_symmetry_space_group_name_H-M 'P 21/c :c1'", "'c1'"),
+    ("_space_group_IT_number 4\n_symmetry_space_group_setting 2", "'2'"),
+    ("_space_group_IT_number 4\n_symmetry_space_group_setting 3", "'3'"),
+    ("_symmetry_space_group_name_H-M 'P 21 :2'", "'2'"),
+    ("_space_group_IT_number 14\n_symmetry_space_group_setting banana", "'banana'")])
+def test_monoclinic_setting_that_ase_does_not_have_is_refused(tmp_path, header, part):
+    text = refusal(tmp_path, cif_text(MONO, header, ["O1 O 0.1 0.2 0.3"]))
+    assert part in text and "symmetry operations" in text
+
+
+@pytest.mark.parametrize("header", [
+    "_symmetry_space_group_name_H-M 'P 21/c'\n_symmetry_space_group_setting 2",
+    "_symmetry_space_group_name_H-M 'P 21/n'\n_symmetry_space_group_setting 1",
+    "_symmetry_space_group_name_H-M 'P 21/c :2'",
+    "_space_group_IT_number 14\n_symmetry_space_group_setting 2\n_space_group.IT_coordinate_system_code b1",
+    "_space_group_IT_number 15\n_symmetry_space_group_name_H-M 'A 1 2/n 1'\n_symmetry_space_group_setting 1"])
+def test_contradicting_monoclinic_statements_are_refused(tmp_path, header):
+    assert "two different settings" in refusal(tmp_path, cif_text(MONO, header, ["O1 O 0.1 0.2 0.3"]))
+
+
+@pytest.mark.parametrize("header,cell,atom", [
+    ("_symmetry_space_group_name_H-M 'P n m a'\n_symmetry_space_group_setting 2", ORTHO, "O1 O 0.1 0.2 0.3"),
+    ("_space_group_IT_number 62\n_symmetry_space_group_setting 2", ORTHO, "O1 O 0.1 0.2 0.3"),
+    ("_symmetry_space_group_name_H-M 'F m -3 m'\n_symmetry_space_group_setting 2", CUBIC, "Na1 Na 0 0 0"),
+    ("_symmetry_space_group_name_H-M 'P 1'\n_symmetry_space_group_setting 2", MONO, "O1 O 0.1 0.2 0.3"),
+    ("_symmetry_space_group_name_H-M 'F d -3 m :2'\n_symmetry_space_group_setting 3", CUBIC, SI)])
+def test_a_stated_setting_that_the_group_does_not_have_is_refused(tmp_path, header, cell, atom):
+    assert "does not have" in refusal(tmp_path, cif_text(cell, header, [atom]))
+
+
+def test_a_stated_first_setting_of_a_group_with_one_setting_is_read(tmp_path):
+    header = "_symmetry_space_group_name_H-M 'P n m a'\n_symmetry_space_group_setting 1"
+    assert len(read(tmp_path, cif_text(ORTHO, header, ["O1 O 0.1 0.2 0.3"]))) == 8
+
+
+@pytest.mark.parametrize("hall,setting,extra,ok", [
+    ("-P 2yn", 2, "", True), ("-P 2ybc", 1, "", True), ("-P 2yn", 2, "\n_symmetry_space_group_setting 2", True),
+    ("-P 2yn", 2, "\n_symmetry_space_group_setting 1", False),
+    ("-P 2ybc", 1, "\n_space_group.IT_coordinate_system_code b2", False)])
+def test_hall_only_file_is_checked_against_its_other_statements(tmp_path, hall, setting, extra, ok):
+    atoms = ["O1 O 0.1 0.2 0.3"]
+    header = f"_space_group_name_Hall '{hall}'{extra}"
+    if ok:
+        listed = read(tmp_path, cif_text(MONO, "_symmetry_Int_Tables_number 14", atoms, ops=op_strings(14, setting)))
+        assert sorted_frac(read(tmp_path, cif_text(MONO, header, atoms))) == sorted_frac(listed)
+    else:
+        assert "two different settings" in refusal(tmp_path, cif_text(MONO, header, atoms))
