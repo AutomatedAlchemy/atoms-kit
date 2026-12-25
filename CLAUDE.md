@@ -128,7 +128,10 @@ The command list is the skill text: `main.py --print-skill`.
   multiple of 3 layers has fine distances and fails here). The build cut is not periodic, so polycrystals, and
   in practice bicrystals, fail it. x of a bicrystal is never periodic, whatever the distance
   (`grain_layout_continues`: the two grains meet again across the x faces); y and z follow the
-  two tests above. `convert` to CIF or POSCAR
+  two tests above. `seam_distance` searches pairs closer than `seam_search_radius_A` (2 max(d_nn,
+  min_dist)) and returns None when it finds none: `seam_distance_A` and `min_seam_distance_A` are
+  then null (more than that radius), the axis is not failed by it, and the note prints "more than X A".
+  `convert` to CIF or POSCAR
   warns when the smallest distance of the wrapped, periodic structure is below 0.95 times
   the closest pair inside the box, or when the source is an atoms-kit extxyz (grain_id
   column) with a pbc F flag. Not a check: it does not change the exit code.

@@ -559,6 +559,29 @@ def test_periodicity_hand_cases():
     assert core.seam_distance(np.zeros((0, 3)), [5, 5, 5], [0], 5.0) is None
 
 
+def test_seam_distance_none_when_no_pair_is_within_reach():
+    # one atom in a 100 A box, d_nn 2.5: nothing across the faces is within the search radius 5.0
+    one = np.zeros((1, 3))
+    assert core.seam_distance(one, [100.0] * 3, [0, 1, 2], 5.0) is None
+    per = core.periodicity(one, [100.0] * 3, 2.0, 2.5)
+    assert per["min_seam_distance_A"] is None and per["seam_distance_A"] == {"x": None, "y": None, "z": None}
+    # a gap is no failing check: the axes stay periodic and the note says "more than"
+    assert per["pbc"] == [True, True, True] and per["periodic"]
+    assert "more than 5.00 A" in per["note"]
+    # the same with two grains (the other-grain and same-grain searches)
+    two = np.array([[0.0, 0.0, 0.0], [50.0, 50.0, 50.0]])
+    per = core.periodicity(two, [100.0] * 3, 2.0, 2.5, grain_id=np.array([0, 1]))
+    assert per["periodic"] and per["min_seam_distance_A"] is None
+    # a break that is not about distance names the missing number the same way
+    per = core.periodicity(one, [100.0] * 3, 2.0, 2.5, breaks=["crystal", None, None])
+    assert per["pbc"] == [False, True, True] and "more than 5.00 A" in per["note"]
+    # no atoms: not periodic, and the note still says so
+    per = core.periodicity(np.zeros((0, 3)), [5.0] * 3, 2.0, 2.5)
+    assert per["pbc"] == [False, False, False] and "no atoms" in per["note"]
+    # a note from a result with a distance that is None and no search radius (older result.json)
+    assert "no atoms" in core.periodicity_note({"pbc": [True] * 3, "periodic": True, "min_seam_distance_A": None})
+
+
 def _rocksalt(a=5.64):
     fcc = [[0, 0, 0], [0, .5, .5], [.5, 0, .5], [.5, .5, 0]]
     cl = [[.5, 0, 0], [.5, .5, .5], [0, 0, .5], [0, .5, 0]]

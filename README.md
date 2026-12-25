@@ -58,7 +58,9 @@ apart, and all checks still pass.
 
 Every build computes the smallest distance across the faces with periodic images.
 `result.json` has it under `periodicity`: `pbc` (the periodic axes), `seam_distance_A` per
-axis, `min_seam_distance_A` and `continues` per axis. An axis counts as periodic only when
+axis, `min_seam_distance_A` and `continues` per axis. The search covers pairs closer than
+`seam_search_radius_A` (twice the larger of the nearest-neighbour distance and `--min-dist`). When no
+pair across the faces is that close, the distance is `null` and the note says "more than X A". An axis counts as periodic only when
 all four hold:
 
 - The distance across its faces, with all periodic axes repeated together (so also over the
