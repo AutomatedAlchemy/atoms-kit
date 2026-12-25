@@ -420,3 +420,17 @@ def test_hall_symbol_next_to_other_statements_is_not_the_only_one(tmp_path):
     for header in ("_space_group_name_Hall 'not a symbol'\n_symmetry_space_group_name_H-M 'P 21/c'",
                    "_space_group_name_Hall 'not a symbol'\n_space_group_IT_number 14"):
         assert len(read(tmp_path, cif_text(MONO, header, atoms))) == 4
+
+
+@pytest.mark.parametrize("labels,formula,fits", [
+    (["NA1", "Cl1"], "Cl Na", False), (["NA1", "Cl1"], "Cl N", True), (["CA1", "Si1"], "Ca Si", False),
+    (["CA1", "Si1"], "C Si", True), (["CA1", "Si1"], None, True)])
+def test_label_only_file_with_a_proper_label_still_has_to_fit_its_formula_sum(tmp_path, labels, formula, fits):
+    header = "_symmetry_space_group_name_H-M 'P 1'" + (f"\n_chemical_formula_sum '{formula}'" if formula else "")
+    atoms = [f"{label} {0.2 * (i + 1)} 0.3 0.4" for i, label in enumerate(labels)]
+    text = cif_text(CUBIC, header, atoms, typed=False)
+    if fits:
+        assert len(read(tmp_path, text)) == 2
+    else:
+        text = refusal(tmp_path, text)
+        assert "can be the element" in text and f"formula sum names {formula}" in text

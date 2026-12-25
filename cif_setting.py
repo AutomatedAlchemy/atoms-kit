@@ -18,7 +18,8 @@ Standard library, numpy and ASE only. This file is the same in atoms-kit and mli
    read or matches no setting of ASE. When the file states `_cell_formula_units_Z`
    and a formula sum, the atom count per element has to agree with them.
 3. An element symbol written in capitals (`SI`), which ASE reads as its first letter (S),
-   is refused. A label that is only an atom name (`OW`, `CA1` next to `Si1`) is not. A file with
+   is refused. A label that is only an atom name (`OW`, `CA1` next to `Si1`) is not,
+   unless a formula sum names other elements than the labels read as. A file with
    only labels that can mean two elements (`HO1`: H or Ho) is read when its formula sum names the
    elements that ASE reads, else refused.
 """
@@ -589,7 +590,9 @@ def _check_elements(block) -> None:
                     if match else None)
     if lenient and any(r and len(r[2]) > 1 and r[2][1].islower() and r[2][:2] in atomic_numbers
                        for r in runs):
-        return
+        formula = _formula_counts(block.get("_chemical_formula_sum"))
+        if not formula or set(formula) == {("H" if r[1] == "D" else r[1]) for r in runs if r}:
+            return
     for item in runs:
         if not item:
             continue
