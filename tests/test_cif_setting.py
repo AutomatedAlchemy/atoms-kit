@@ -792,3 +792,13 @@ def refusal_kw(tmp_path, text, **kw):
     with pytest.raises(cs.CifRefused) as info:
         read(tmp_path, text, **kw)
     return str(info.value)
+
+
+def test_atom_sites_without_rows_or_without_a_cell_are_refused_with_a_sentence(tmp_path):
+    good = cif_text(CUBIC, "_symmetry_space_group_name_H-M 'P 1'", ["Au1 Au 0 0 0"])
+    no_rows = cif_text(CUBIC, "_symmetry_space_group_name_H-M 'P 1'", [])
+    assert "no data block with a structure" in refusal(tmp_path, no_rows)
+    no_cell = "\n".join(line for line in good.splitlines() if not line.startswith("_cell_length_a"))
+    assert "no _cell_length_a" in refusal(tmp_path, no_cell)
+    assert "_cell_length_a is '?'" in refusal(tmp_path, good.replace("_cell_length_a 5.431", "_cell_length_a ?"))
+    assert len(read(tmp_path, good)) == 1

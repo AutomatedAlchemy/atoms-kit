@@ -858,6 +858,18 @@ def _check_elements(block) -> None:
 
 # ── reading ─────────────────────────────────────────────────────────────────
 
+def _check_cell(block) -> None:
+    """Raises CifRefused when the block lacks a cell item or gives one as no number (for example '?')."""
+    for tag in block.cell_tags:
+        if tag not in block:
+            raise CifRefused(f"the file gives atom sites but no {tag}; add the cell (all six _cell_length_ and "
+                             f"_cell_angle_ items)")
+        try:
+            float(str(block[tag]).split("(")[0])
+        except ValueError:
+            raise CifRefused(f"the item {tag} is '{block[tag]}', which is no number; give the cell length or angle") from None
+
+
 def read_cif(path, index=-1, **kwargs):
     """Like `ase.io.cif.read_cif(path, index)`, with the checks of this module.
     `index` is an integer (one Atoms) or a slice (a list). Raises CifRefused."""
@@ -865,8 +877,9 @@ def read_cif(path, index=-1, **kwargs):
     images = []
     with open(path, "rb") as handle:
         for block in parse_cif(handle):
-            if not block.has_structure():
-                continue
+            if not block.has_structure() or len(block.get_symbols()) == 0:
+                continue                    # no atom site, or a loop header without rows
+            _check_cell(block)
             _check_elements(block)
             fixed = _fixed_block(block)
             atoms = fixed.get_atoms(False, False, True, kwargs.get("fractional_occupancies", True))
