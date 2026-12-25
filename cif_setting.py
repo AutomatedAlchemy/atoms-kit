@@ -65,6 +65,7 @@ class CifRefused(ValueError):
 
 # ── the space group table of ASE ────────────────────────────────────────────
 
+@lru_cache(maxsize=4096)      # the same long symbol is turned into a key once, not for every group
 def _key(text) -> str:
     return re.sub(r"[^a-z0-9/\-]", "", str(text).lower())
 
@@ -218,12 +219,16 @@ def _aliases(no: int) -> frozenset:
 def _split_symbol(text) -> tuple:
     """(symbol without the setting suffix, suffix in lower case or None)."""
     t = " ".join(str(text).replace("_", "").strip(" '\"").split())
-    match = re.fullmatch(r"(.*?)\s*:\s*(\S+)", t)
-    if match:
-        return match.group(1), match.group(2).lower()
+    head, colon, tail = t.partition(":")        # a regex with two open ends is slow for a long run of colons
+    if colon and tail.strip() and " " not in tail.strip():
+        return head.rstrip(), tail.strip().lower()
     match = re.fullmatch(r"(R\s.*\S)\s+([HR])", t)
     if match:
         return match.group(1), match.group(2).lower()
+    if t[:1] == "R" and t[-1:] in ("H", "R") and len(t) > 2:      # R-3mH, R3cH, R-3 mH
+        rest = t[:-1].rstrip()
+        if R_GROUPS.intersection(_numbers_of_symbol(rest)):
+            return rest, t[-1].lower()
     return t, None
 
 
@@ -252,7 +257,10 @@ def _mono_variants(no: int) -> frozenset:
         short = _key("".join(tokens))
         lattices = "abci" if short[0] in "abci" else short[0]
         glides = "abcn" if short[-1] in "abcn" else short[-1]
-        out.update(l + short[1:-1] + g for l in lattices for g in glides)
+        names = {l + short[1:-1] + g for l in lattices for g in glides}
+        out.update(names)
+        if lattices == "abci":                  # I 1 21 1 is I 1 2 1
+            out.update(n[:2] + "1" + n[2:] for n in names if n[0] == "i" and n[1] == "2" and n[2:3] != "1")
     return frozenset(out)
 
 
@@ -270,10 +278,12 @@ def _symbol_state(no: int, base: str):
         axis, short = _mono_axis(base)
         if axis != "b":
             return "bad", f"the unique axis {axis}"
-        for key in (short, _key(base)):
+        compact = re.fullmatch(r"([a-z])1(.+)1", _key(base))       # P121/a1 is P 21/a
+        shorts = (short,) + ((compact.group(1) + compact.group(2),) if compact else ())
+        for key in shorts + (_key(base),):
             if key in mono.get(no, {}):
                 return "set", mono[no][key]
-        return ("bad", "another cell choice") if short in _mono_variants(no) else _unread(no)
+        return ("bad", "another cell choice") if any(k in _mono_variants(no) for k in shorts) else _unread(no)
     keys = _equivalent_keys(no, base)
     if keys & std[no]:
         return ("set", 1) if no in R_GROUPS and _key(base).startswith("h") else None
@@ -326,7 +336,7 @@ def _triplet(text: str, whole: str) -> tuple:
                 value = Fraction(term) * 12
                 if value.denominator != 1:
                     raise ValueError(f"not a Hall symbol: {whole!r}")
-                shift[i] += factor * int(value)
+                shift[i] += factor * (int(value) % 12)
             else:
                 raise ValueError(f"not a Hall symbol: {whole!r}")
     if round(abs(np.linalg.det(matrix))) != 1:
@@ -383,6 +393,8 @@ def hall_operations(text: str) -> frozenset:
             raise ValueError(f"not a Hall symbol: {text!r}")
         negative, n, screw1, axis, letters, screw2 = match.groups()
         n, screw = int(n), screw1 or screw2
+        if (axis == "*" and n != 3) or (axis in ("'", '"') and n != 2):
+            raise ValueError(f"not a Hall symbol: {text!r}")
         if not axis and n != 1:
             if idx == 0:
                 axis = "z"
@@ -498,10 +510,11 @@ def _has_operations(block) -> bool:
 
 def _without_placeholders(block):
     """The block without an operation item that holds only '?' or '.', which ASE reads as a list, and without
-    a setting item that holds one, which ASE cannot read. An item with a real list stays."""
+    a setting item that holds one, which ASE cannot read, and a symbol item that is empty, which ASE cannot read either. An item with a real list stays."""
     from ase.io.cif import CIFBlock
     drop = {tag for tag in SITESYM_TAGS if tag in block and not _is_list(block[tag])}
     drop |= {tag for tag in (SETTING_TAG,) + NUMBER_TAGS if tag in block and _text(block[tag]) in PLACEHOLDERS}
+    drop |= {tag for tag in SYMBOL_TAGS if tag in block and not _text(block[tag]).strip("'\"")}
     if not drop:
         return block
     return CIFBlock(block.name, {k: v for k, v in block._tags.items() if k not in drop})

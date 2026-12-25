@@ -601,7 +601,8 @@ def test_formula_sum_is_read_as_before():
 
 def test_no_other_pattern_is_slow_on_long_hostile_text():
     hostile = ["(" * 3000, "(" + "x" * 5000, "(" + "xy " * 3000, ": " * 3000, "a:" * 3000 + " b", "R " + "R " * 3000 + "x",
-               "-P " + "2yn " * 3000, "-P 2yn (" + "x," * 3000, "-P 2yn (" + " 1" * 3000, "P " + "1" * 5000 + "/" * 5000]
+               "-P " + "2yn " * 3000, "-P 2yn (" + "x," * 3000, "-P 2yn (" + " 1" * 3000, "P " + "1" * 5000 + "/" * 5000,
+               ":" * 20000 + " x", ": " * 20000 + "x:"]
     for text in hostile:
         for func in (cs._split_symbol, cs._mono_axis, cs.hall_operations):
             assert _seconds(func, text)[1] < 2, (func.__name__, text[:20])
@@ -660,6 +661,74 @@ def test_text_after_a_shift_or_a_change_of_basis_in_a_hall_symbol_is_refused(tmp
 @pytest.mark.parametrize("hall", ["-P 2yn (0 0 1)", "-P 2yn (0 0 1)  ", "-P 2ybc (x-z,y,z)", "-P 2ybc (x-z,y,z) "])
 def test_a_shift_or_a_change_of_basis_at_the_end_of_a_hall_symbol_is_read(hall):
     assert len(cs.hall_operations(hall)) == 4
+
+
+def test_a_symbol_of_many_colons_is_refused_without_a_long_wait(tmp_path):
+    import time
+    start = time.perf_counter()
+    for number in ("", "\n_space_group_IT_number 14"):
+        refusal(tmp_path, cif_text(MONO, f"_symmetry_space_group_name_H-M '{':' * 40000} x'{number}", [ATOM]))
+    assert time.perf_counter() - start < 3
+
+
+@pytest.mark.parametrize("hall", ["P 4*", "P 6*", "P 2*", "-P 6*", "P 4'", "P 6'", 'P 4"', 'P 3"', "P 2 3'"])
+def test_a_rotation_that_has_no_such_axis_mark_is_no_hall_symbol(tmp_path, hall):
+    with pytest.raises(ValueError):
+        cs.hall_operations(hall)
+    text = refusal(tmp_path, cif_text(MONO, f"_space_group_name_Hall '{hall}'", [ATOM]))
+    assert f"'{hall}'" in text
+
+
+@pytest.mark.parametrize("hall,count", [("P 3*", 3), ("P 2 2'", 4), ('P 2 2"', 4)])
+def test_the_axis_marks_that_fit_their_rotation_are_still_read(hall, count):
+    assert len(cs.hall_operations(hall)) == count
+
+
+@pytest.mark.parametrize("compact,spaced,no", [("R-3mH", "R -3 m :H", 166), ("R3cH", "R 3 c :H", 161),
+                                                ("R-3 mH", "R -3 m :H", 166), ("R -3 m H", "R -3 m :H", 166),
+                                                ("R-3m H", "R -3 m :H", 166)])
+def test_a_trailing_h_without_a_space_after_an_r_group_is_read(tmp_path, compact, spaced, no):
+    atoms = ["Al1 Al 0 0 0.3523", "O1 O 0.3064 0 0.25"]
+    for number in ("", f"\n_space_group_IT_number {no}"):
+        got = read(tmp_path, cif_text(HEX, f"_symmetry_space_group_name_H-M '{compact}'{number}", atoms))
+        want = read(tmp_path, cif_text(HEX, f"_symmetry_space_group_name_H-M '{spaced}'{number}", atoms))
+        assert len(got) > 0 and sorted_frac(got) == sorted_frac(want)
+
+
+def test_a_trailing_r_without_a_space_after_an_r_group_means_rhombohedral_axes(tmp_path):
+    atoms = ["Al1 Al 0.352 0.352 0.352", "O1 O 0.556 0.944 0.25"]
+    got = read(tmp_path, cif_text(RHOMB, "_symmetry_space_group_name_H-M 'R-3cR'", atoms))
+    want = read(tmp_path, cif_text(RHOMB, "_symmetry_space_group_name_H-M 'R -3 c :R'", atoms))
+    assert len(got) == 10 and sorted_frac(got) == sorted_frac(want)
+
+
+def test_a_trailing_h_after_a_name_that_is_no_r_group_is_not_cut_off():
+    assert cs._split_symbol("R-3mH") == ("R-3m", "h")
+    assert cs._split_symbol("RbH") == ("RbH", None)
+    assert cs._split_symbol("P 63/m m c H") == ("P 63/m m c H", None)
+
+
+def test_a_huge_shift_in_a_change_of_basis_is_no_overflow():
+    # a shift of whole cells moves nothing
+    assert cs.hall_operations("P 2 (x+99999999999999999999,y,z)") == cs.hall_operations("P 2 (x,y,z)")
+    assert cs.hall_operations("P 2 (x,y-99999999999999999999,z+99999999999999999999)") == cs.hall_operations("P 2 (x,y,z)")
+
+
+@pytest.mark.parametrize("tag", ["_symmetry_space_group_name_H-M", "_space_group_name_H-M_alt", "_space_group.name_H-M_alt"])
+@pytest.mark.parametrize("empty", ["''", '""'])
+def test_an_empty_symbol_item_is_not_given(tmp_path, tag, empty):
+    plain = read(tmp_path, cif_text(MONO, "_space_group_IT_number 2", [ATOM]))
+    got = read(tmp_path, cif_text(MONO, f"_space_group_IT_number 2\n{tag} {empty}", [ATOM]))
+    assert sorted_frac(got) == sorted_frac(plain)
+    alone = read(tmp_path, cif_text(MONO, f"{tag} {empty}", [ATOM]))
+    assert sorted_frac(alone) == sorted_frac(read(tmp_path, cif_text(MONO, "", [ATOM])))
+
+
+@pytest.mark.parametrize("no,symbol", [(14, "P 1 21/a 1"), (14, "P121/a1"), (15, "I 1 2/a 1"), (15, "I12/a1"),
+                                       (5, "I 1 2 1"), (5, "I121"), (5, "I 1 21 1"), (5, "I1211")])
+def test_the_i_and_a_cell_choices_of_unique_axis_b_get_the_reason_with_and_without_spaces(tmp_path, no, symbol):
+    text = refusal(tmp_path, cif_text(MONO, f"_space_group_IT_number {no}\n_symmetry_space_group_name_H-M '{symbol}'", [ATOM]))
+    assert "another cell choice" in text and "no name" not in text, (symbol, text)
 
 
 def _compact_monoclinic_names():
