@@ -16,7 +16,7 @@ from pathlib import Path
 
 SCRIPT_PATH = Path(__file__).resolve()
 SCRIPT_DIR = SCRIPT_PATH.parent
-KIT_VERSION = "0.1.0"
+KIT_VERSION = "0.2.0"
 PACKAGE = "atoms_kit"
 SKILL_NAME = "atoms-kit"
 SKILL_DIR = Path.home() / ".claude" / "skills" / SKILL_NAME
