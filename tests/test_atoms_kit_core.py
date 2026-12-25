@@ -496,6 +496,27 @@ def test_tool_errors_are_one_json_line(tmp_path, capsys):
         assert str(tmp_path) in err and err.split(": ", 2)[-1]
 
 
+def test_info_and_convert_read_a_cif_in_the_setting_the_file_states(tmp_path, monkeypatch, capsys):
+    import json
+
+    tool = lib.load("tool", "atoms_tool.py")
+    head = ("data_si\n_cell_length_a 5.431\n_cell_length_b 5.431\n_cell_length_c 5.431\n_cell_angle_alpha 90\n"
+            "_cell_angle_beta 90\n_cell_angle_gamma 90\n_symmetry_space_group_name_H-M '{}'\n"
+            "_symmetry_Int_Tables_number 227\nloop_\n_atom_site_label\n_atom_site_type_symbol\n"
+            "_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\n{}\n")
+    good, plain, caps = (tmp_path / "si.cif", tmp_path / "si_plain.cif", tmp_path / "si_caps.cif")
+    good.write_text(head.format("F d -3 m :2", "Si1 Si 0.125 0.125 0.125"))
+    plain.write_text(head.format("F d -3 m", "Si1 Si 0.125 0.125 0.125"))
+    caps.write_text(head.format("F d -3 m :2", "SI1 SI 0.125 0.125 0.125"))
+    monkeypatch.chdir(tmp_path)
+    assert tool.cmd_info(str(good))["n_atoms"] == 8 and tool.cmd_convert(str(good), "si.lmp")["n_atoms"] == 8
+    for bad, part in ((plain, "two origin choices"), (caps, "would be read as 'S'")):
+        for argv in (["info", str(bad)], ["convert", str(bad), "bad.lmp"]):
+            assert tool.main(argv) == 2
+            assert part in json.loads(capsys.readouterr().out)["error"]
+    assert not (tmp_path / "bad.lmp").exists()
+
+
 def test_bicrystal_axis_names_the_boundary_type():
     lat = core.lattice_from_element("Au", a=A)
     for axis, vec, kind in (("z", [0, 0, 1], "tilt"), ("x", [1, 0, 0], "twist")):

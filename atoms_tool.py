@@ -58,9 +58,14 @@ def read_any(path: str) -> dict:
         d = core.read_lmp(path)
         return {"pos": d["pos"], "species": d["species"], "box": d["box"],
                 "grain_id": None, "layer": None}
-    from ase.io import read
+    if fmt == "cif":
+        from cif_setting import read_cif
 
-    atoms = read(path, format={"poscar": "vasp", "xyz": "xyz", "extxyz": "extxyz"}.get(fmt, fmt))
+        atoms = read_cif(path, index=-1)
+    else:
+        from ase.io import read
+
+        atoms = read(path, format={"poscar": "vasp", "xyz": "xyz", "extxyz": "extxyz"}.get(fmt, fmt))
     cell = atoms.cell[:]
     box = None
     if atoms.cell.rank == 3 and np.abs(cell - np.diag(np.diag(cell))).max() < 1e-9:

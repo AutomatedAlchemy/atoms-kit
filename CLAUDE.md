@@ -39,8 +39,10 @@ The command list is the skill text: `main.py --print-skill`.
   read as ASE reads it. Without them the setting comes from the file (`:1`, `:2`, `:H`, `:R`, setting,
   IT coordinate system code, Hall symbol) or the file is refused (`CifRefused`, a `ValueError`): two
   origin choices, an R group whose cell does not decide, a non-standard axis setting. Z and the formula
-  sum are compared with the atom count. A type symbol in capitals (`SI`) is refused. `info` and
-  `convert` still read CIF with plain ASE.
+  sum are compared with the atom count. A monoclinic cell with a unique axis other than b is refused.
+  A type symbol in capitals (`SI`) is refused. A label-only file with a label that can mean two elements
+  (`HO1`) is read when its formula sum names the elements ASE reads, else refused. `info` and `convert`
+  read CIF through the same function.
 - Lattice cell rows a1, a2, a3 in lower-triangular form (a1 along x). Crystal position
   `(n + b) @ cell`; lab position `R(q) @ that + origin_A`.
 - Outputs per run (roles): `structure_extxyz` (species, pos, grain_id, layer; cell = box,

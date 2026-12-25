@@ -24,7 +24,9 @@ R group, or the items for setting, IT coordinate system code and Hall symbol. It
 when the setting is open: two origin choices without `:1` or `:2`, an R group whose cell is neither
 hexagonal nor rhombohedral, or a symbol for a non-standard axis setting (`P c m n`). It also
 compares the atoms with `_cell_formula_units_Z` and the formula sum. An element symbol in
-capitals (`SI`) is refused, because ASE would read it as sulphur. Each message says what to add.
+capitals (`SI`) is refused, because ASE would read it as sulphur. A file with only atom labels is
+refused when a label such as `HO1` can mean two elements and the formula sum does not decide.
+Each message says what to add. This holds for `from-cif`, `--cif`, `info` and `convert`.
 
 ## Example
 
