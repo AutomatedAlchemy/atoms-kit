@@ -1,5 +1,5 @@
 """cif_setting: the setting of a CIF without symmetry operations, capital element symbols.
-The same file runs in atoms-kit and in mlip-kit."""
+The same test file runs in a second kit."""
 import importlib.util
 from pathlib import Path
 
@@ -192,9 +192,10 @@ def test_hall_symbols_match_spglib():
     assert not bad
 
 
-def test_hall_symbol_that_is_not_one_is_ignored(tmp_path):
+def test_hall_symbol_that_is_not_one_is_refused_next_to_a_symbol(tmp_path):
     header = "_space_group_name_Hall 'not a symbol'\n_symmetry_space_group_name_H-M 'F d -3 m :2'"
-    assert len(read(tmp_path, cif_text(CUBIC, header, [SI]))) == 8
+    text = refusal(tmp_path, cif_text(CUBIC, header, [SI]))
+    assert "'not a symbol'" in text and "cannot be read" in text and "symmetry operations" in text
 
 
 def test_atom_count_is_checked_against_z_and_the_formula(tmp_path):
@@ -415,11 +416,13 @@ def test_file_with_only_a_hall_symbol_that_matches_no_setting_of_ase_is_refused(
     assert f"'{hall}'" in text and "symmetry operations" in text
 
 
-def test_hall_symbol_next_to_other_statements_is_not_the_only_one(tmp_path):
+def test_hall_symbol_that_cannot_be_read_is_refused_next_to_other_statements(tmp_path):
     atoms = ["O1 O 0.1 0.2 0.3"]
-    for header in ("_space_group_name_Hall 'not a symbol'\n_symmetry_space_group_name_H-M 'P 21/c'",
-                   "_space_group_name_Hall 'not a symbol'\n_space_group_IT_number 14"):
-        assert len(read(tmp_path, cif_text(MONO, header, atoms))) == 4
+    for hall in ("not a symbol", "-P 2yq", "-P 2ybc (x-z,y)"):
+        for other in ("_symmetry_space_group_name_H-M 'P 21/c'", "_space_group_IT_number 14",
+                      "_space_group_IT_number 14\n_symmetry_space_group_name_H-M 'P 21/c'"):
+            text = refusal(tmp_path, cif_text(MONO, f"_space_group_name_Hall '{hall}'\n{other}", atoms))
+            assert f"'{hall}'" in text and "cannot be read" in text
 
 
 @pytest.mark.parametrize("labels,formula,fits", [
@@ -434,3 +437,135 @@ def test_label_only_file_with_a_proper_label_still_has_to_fit_its_formula_sum(tm
     else:
         text = refusal(tmp_path, text)
         assert "can be the element" in text and f"formula sum names {formula}" in text
+
+
+ATOM = "O1 O 0.1 0.2 0.3"
+
+
+@pytest.mark.parametrize("no,symbol", [
+    (123, "C 4/m m m"), (2, "C -1"), (1, "A 1"), (97, "F 4 2 2"), (115, "C -4 2 m"), (117, "C -4 2 b"),
+    (18, "P 21212(a)"), (47, "P n m a"), (225, "P m -3 m"), (166, "P n m a"), (62, "garbage"), (14, "P n m a"),
+    (227, "F d -3 m :9"), (123, "P 4/m m m :2"), (150, "P 3 1 2")])
+def test_symbol_that_is_no_name_of_the_numbered_group_is_refused(tmp_path, no, symbol):
+    header = f"_space_group_IT_number {no}\n_symmetry_space_group_name_H-M '{symbol}'"
+    text = refusal(tmp_path, cif_text(CUBIC, header, [ATOM]))
+    assert f"'{symbol}'" in text and "symmetry operations" in text
+
+
+@pytest.mark.parametrize("tag", ["_symmetry_space_group_name_H-M", "_space_group_name_H-M_alt",
+                                 "_space_group_name_H-M_full", "_space_group.name_H-M_alt"])
+@pytest.mark.parametrize("symbol", ["C 4/m m m", "garbage", "P 1 1 21/b", "P 21/a"])
+def test_symbol_without_a_number_that_names_no_group_is_refused(tmp_path, tag, symbol):
+    text = refusal(tmp_path, cif_text(MONO, f"{tag} '{symbol}'", [ATOM]))
+    assert f"'{symbol}'" in text and "symmetry operations" in text
+
+
+@pytest.mark.parametrize("no,symbol,cell", [
+    (62, "P 21/n 21/m 21/a", ORTHO), (47, "P 2/m 2/m 2/m", ORTHO), (225, "F 4/m -3 2/m", CUBIC),
+    (194, "P 63/m 2/m 2/c", HEX), (64, "C 2/m 2/c 21/e", ORTHO), (64, "C m c e", ORTHO), (200, "P 2/m -3", CUBIC),
+    (167, "R -3 2/c :H", HEX), (167, "H -3 c", HEX), (167, "H-3c", HEX), (141, "I 41/a 2/m 2/d :1", (5, 5, 8, 90, 90, 90)),
+    (227, "f d -3 m :1", CUBIC), (225, "F m 3 m", CUBIC), (221, "P m 3 m", CUBIC), (14, "P 1 21/c 1", MONO), (14, "P 2_1/c", MONO)])
+def test_full_and_old_spellings_of_a_symbol_are_read(tmp_path, no, symbol, cell):
+    plain = read(tmp_path, cif_text(cell, f"_space_group_IT_number {no}\n"
+                                          f"{'_symmetry_space_group_setting 1' if no in (141, 227) else ''}", [ATOM]))
+    for header in (f"_space_group_IT_number {no}\n_symmetry_space_group_name_H-M '{symbol}'",
+                   f"_symmetry_space_group_name_H-M '{symbol}'"):
+        got = read(tmp_path, cif_text(cell, header, [ATOM]))
+        assert sorted_frac(got) == sorted_frac(plain)
+
+
+def test_an_r_group_symbol_with_the_lattice_letter_h_names_hexagonal_axes(tmp_path):
+    atoms = ["Al1 Al 0 0 0.3523", "O1 O 0.3064 0 0.25"]
+    assert len(read(tmp_path, cif_text(HEX, "_symmetry_space_group_name_H-M 'H -3 c'", atoms))) == 30
+    assert "hexagonal axes for space group 167" in refusal(
+        tmp_path, cif_text(RHOMB, "_symmetry_space_group_name_H-M 'H -3 c'", ["Al1 Al 0.352 0.352 0.352"]))
+
+
+@pytest.mark.parametrize("header", [
+    "_symmetry_space_group_name_H-M 'C m m b'", "_space_group_IT_number 67\n_symmetry_space_group_name_H-M 'C m m b'",
+    "_symmetry_space_group_name_H-M 'C c c b :2'", "_space_group_IT_number 68\n_symmetry_space_group_name_H-M 'C c c b :2'",
+    "_space_group_IT_number 68\n_symmetry_space_group_name_H-M 'C c c b'\n_symmetry_space_group_setting 2"])
+def test_ba_c_names_of_the_groups_67_and_68_are_refused(tmp_path, header):
+    # their atom positions are not those of the standard setting (up to 0.8 A in this cell)
+    text = refusal(tmp_path, cif_text(ORTHO, header, [ATOM]))
+    assert "another axis setting" in text and "symmetry operations" in text
+
+
+def test_ba_c_name_of_group_68_with_origin_choice_one_is_that_of_the_standard_axes(tmp_path):
+    same = read(tmp_path, cif_text(ORTHO, "_symmetry_space_group_name_H-M 'C c c e :1'", [ATOM]))
+    named = read(tmp_path, cif_text(ORTHO, "_symmetry_space_group_name_H-M 'C c c b :1'", [ATOM]))
+    assert len(named) == 16 and sorted_frac(named) == sorted_frac(same)
+    assert "two origin choices" in refusal(tmp_path, cif_text(ORTHO, "_symmetry_space_group_name_H-M 'C c c b'", [ATOM]))
+
+
+@pytest.mark.parametrize("hall", ["-P 2ybc (x-z,y,z)", "-P_2yn", "-P 2yn"])
+def test_hall_symbol_with_a_change_of_basis_or_underscores_is_read(tmp_path, hall):
+    listed = read(tmp_path, cif_text(MONO, "_symmetry_Int_Tables_number 14", [ATOM], ops=op_strings(14, 2)))
+    for header in (f"_space_group_name_Hall '{hall}'", f"_space_group_IT_number 14\n_space_group_name_Hall '{hall}'"):
+        assert sorted_frac(read(tmp_path, cif_text(MONO, header, [ATOM]))) == sorted_frac(listed)
+    text = refusal(tmp_path, cif_text(MONO, f"_space_group_name_Hall '{hall}'\n_symmetry_space_group_name_H-M 'P 21/c'",
+                                      [ATOM]))
+    assert "two different settings" in text
+
+
+def test_every_symbol_item_is_read(tmp_path):
+    alt, full = "_space_group_name_H-M_alt", "_space_group_name_H-M_full"
+    header = f"_space_group_IT_number 14\n{alt} 'P 21/c'\n{full} 'P 1 21/n 1'"
+    assert "two different settings" in refusal(tmp_path, cif_text(MONO, header, [ATOM]))
+    assert "two different settings" in refusal(tmp_path, cif_text(MONO, f"{alt} 'P 21/c'\n{full} 'P 1 21/n 1'", [ATOM]))
+    assert "no name of space group 14" in refusal(tmp_path, cif_text(MONO, f"_space_group_IT_number 14\n{alt} 'P 21/c'\n"
+                                                                    f"{full} 'P n m a'", [ATOM]))
+    listed = read(tmp_path, cif_text(MONO, "_symmetry_Int_Tables_number 14", [ATOM], ops=op_strings(14, 2)))
+    agree = f"_space_group_IT_number 14\n{alt} 'P 21/n'\n{full} 'P 1 21/n 1'"
+    assert sorted_frac(read(tmp_path, cif_text(MONO, agree, [ATOM]))) == sorted_frac(listed)
+
+
+def test_number_items_that_differ_are_refused(tmp_path):
+    header = "_space_group_IT_number 47\n_symmetry_Int_Tables_number 62"
+    assert "two different space group numbers (47, 62)" in refusal(tmp_path, cif_text(ORTHO, header, [ATOM]))
+    assert len(read(tmp_path, cif_text(ORTHO, "_space_group_IT_number 62\n_symmetry_Int_Tables_number 62", [ATOM]))) == 8
+    assert "no number from 1 to 230" in refusal(tmp_path, cif_text(ORTHO, "_space_group_IT_number banana", [ATOM]))
+
+
+PLACEHOLDER_ITEMS = ["_symmetry_space_group_setting ?", "_symmetry_space_group_setting .",
+                     "_space_group.IT_coordinate_system_code ?", "_space_group_name_Hall ?", "_space_group_IT_number ?",
+                     "_symmetry_space_group_name_H-M ?"]
+PLACEHOLDER_HEADERS = [
+    ("_space_group_IT_number 14\n_symmetry_space_group_name_H-M_alt 'P 21/c'", MONO, ATOM),
+    ("_symmetry_space_group_name_H-M 'P 21/c'", MONO, ATOM),
+    ("_symmetry_space_group_name_H-M 'F m -3 m'", CUBIC, "Na1 Na 0 0 0"),
+    ("_space_group_IT_number 225", CUBIC, "Na1 Na 0 0 0")]
+
+
+@pytest.mark.parametrize("item,header,cell,atom", [(i, h, c, a) for h, c, a in PLACEHOLDER_HEADERS
+                                                   for i in PLACEHOLDER_ITEMS if i.split()[0] not in h])
+def test_placeholder_item_is_no_statement(tmp_path, item, header, cell, atom):
+    got = read(tmp_path, cif_text(cell, f"{header}\n{item}", [atom]))
+    assert sorted_frac(got) == sorted_frac(read(tmp_path, cif_text(cell, header, [atom])))
+
+
+def test_placeholder_in_one_symbol_item_does_not_hide_the_next(tmp_path):
+    listed = read(tmp_path, cif_text(MONO, "_symmetry_Int_Tables_number 14", [ATOM], ops=op_strings(14, 2)))
+    for header in ("_space_group_IT_number 14\n_space_group_name_H-M_alt ?\n_symmetry_space_group_name_H-M 'P 1 21/n 1'",
+                   "_space_group_name_H-M_alt .\n_space_group_name_H-M_full 'P 1 21/n 1'"):
+        assert sorted_frac(read(tmp_path, cif_text(MONO, header, [ATOM]))) == sorted_frac(listed)
+
+
+@pytest.mark.parametrize("item", ["_symmetry.space_group_name_H-M 'F m -3 m'", "_symmetry.Int_Tables_number 225",
+                                  "_symmetry.space_group_name_Hall '-F 4 2 3'", "_space_group.name_H-M_ref 'F m -3 m'",
+                                  "_space_group_name_H-M_ref 'F m -3 m'", "_space_group_name_H-M 'F m -3 m'"])
+def test_item_names_of_the_mmcif_dictionary_are_read(tmp_path, item):
+    assert len(read(tmp_path, cif_text(CUBIC, item, ["Na1 Na 0 0 0"]))) == 4
+
+
+@pytest.mark.parametrize("item,name", [("_space_group.IT_coordinate_system_code b1", "coordinate_system_code"),
+                                       ("_symmetry_space_group_setting 1", "space_group_setting"),
+                                       ("_symmetry_foo_bar 1", "foo_bar"),
+                                       ("_space_group.Patterson_name_H-M 'P m m m'", "patterson")])
+def test_file_with_a_symmetry_item_that_says_no_group_is_refused(tmp_path, item, name):
+    text = refusal(tmp_path, cif_text(MONO, item, [ATOM]))
+    assert name in text.lower() and "symmetry operations" in text
+
+
+def test_file_without_any_symmetry_item_is_still_read_as_p1(tmp_path):
+    assert len(read(tmp_path, cif_text(MONO, "_symmetry_cell_setting monoclinic", [ATOM]))) == 1

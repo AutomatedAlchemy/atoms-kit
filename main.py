@@ -70,7 +70,8 @@ A CIF that lists its symmetry operations (`x, y, z` and so on) is read as writte
 list the kit uses the setting the file states: `:1` or `:2` after the symbol, `:H` or `:R` for an
 R group, or the items for setting, IT coordinate system code and Hall symbol. It refuses the file
 when the setting is open: two origin choices without `:1` or `:2`, an R group whose cell is neither
-hexagonal nor rhombohedral, or a symbol for a non-standard axis setting (`P c m n`). It also
+hexagonal nor rhombohedral, a symbol for a non-standard axis setting (`P c m n`), a symbol that is
+no name of the numbered group, two different numbers, or a Hall symbol it cannot read. It also
 compares the atoms with `_cell_formula_units_Z` and the formula sum. An element symbol in
 capitals (`SI`) is refused, because ASE would read it as sulphur. A file with only atom labels is
 refused when a label such as `HO1` can mean two elements and the formula sum does not decide.

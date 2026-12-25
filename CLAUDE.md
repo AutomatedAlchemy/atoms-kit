@@ -26,7 +26,7 @@ The command list is the skill text: `main.py --print-skill`.
 | `simrun.py` | the simrun template, the same file in every kit. Never edit. |
 | `worker.py` | runs in the run folder under atoms-python: builds, writes files, computes check values into `summary.json`. |
 | `atoms_core.py` | numpy core: quaternions, lattices, `fill_region`, Voronoi assignment, boundary removal, orientation measurement, file writers and readers. |
-| `cif_setting.py` | CIF reading for `lattice_from_cif`: the setting of a file without symmetry operations, the Z check, capital element symbols. The same file as in mlip-kit; edit both. Standard library, numpy and ASE. |
+| `cif_setting.py` | CIF reading for `lattice_from_cif`: the setting of a file without symmetry operations, the Z check, capital element symbols. The same file is used in a second kit; edit both copies. Standard library, numpy and ASE. |
 | `atoms_tool.py` | engine helper outside run folders: `resolve` (lattice), `info FILE`, `convert`. |
 | `data/mg_hcp.cif` | hexagonal Mg test fixture (P6_3/mmc). |
 | `data/zno_wurtzite.cif`, `data/cu_monoclinic.cif` | test fixtures: a polar compound (P6_3mc) and a low-symmetry cell. |
@@ -42,6 +42,9 @@ The command list is the skill text: `main.py --print-skill`.
   sum are compared with the atom count. A monoclinic cell with a unique axis other than b is refused.
   A stated cell choice of a monoclinic group is read when ASE has it, else refused.
   A file whose only symmetry statement is a Hall symbol that ASE has no setting for, or that cannot be read, is refused.
+  Every symbol and number item is read: a symbol that is no name of the numbered group (full and old spellings
+  pass), two numbers that differ, an unreadable Hall symbol and a file whose symmetry items name no group are
+  refused. `?` and `.` count as not given.
   A type symbol in capitals (`SI`) is refused. A label-only file with a label that can mean two elements
   (`HO1`) is read when its formula sum names the elements ASE reads, else refused. `info` and `convert`
   read CIF through the same function.

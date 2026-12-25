@@ -1,22 +1,28 @@
 """Read CIF files without silent wrong readings of the space group setting or the elements.
 
-Standard library, numpy and ASE only. This file is the same in atoms-kit and mlip-kit.
+Standard library, numpy and ASE only. The same file is used in a second kit.
 
 `read_cif(path, index)` does what `ase.io.cif.read_cif` does, with three additions:
 
 1. A data block that lists its symmetry operations is read exactly as ASE reads it.
 2. A block without that list is read with the setting the file states: `:1` or `:2`, `:H` or
-   `:R` after the symbol, the items for setting, IT coordinate system code and Hall symbol,
-   or a symbol that names a cell choice. ASE takes the number before the symbol and the
-   first setting of it, which is the wrong origin for 24 space groups and the wrong axes for
-   the rhombohedral ones. When the file does not say which setting applies and the group has
+   `:R` after the symbol, the items for setting, IT coordinate system code and Hall symbol
+   (also with a change of basis such as `(x-z,y,z)`), or a symbol that names a cell choice.
+   ASE takes the number before the symbol and the first setting of it, which is the wrong
+   origin for 24 space groups and the wrong axes for the rhombohedral ones. The file is
+   refused with `CifRefused` when it does not say which setting applies and the group has
    more than one, when the symbol names an axis setting that ASE would replace by the
-   standard one, or when the cell of a monoclinic group has another unique axis than b, the
-   file is refused with `CifRefused`. An operation item that holds only '?' or '.' is no list. A stated cell choice of a monoclinic
-   group is read when ASE has it (the item for setting, `:1` `:2` `:b1` `:b2` on the symbol, code `b1` `b2`),
-   else refused; a plain code `b` names the unique axis only. A file whose only symmetry statement is a Hall symbol is refused when the symbol cannot be
-   read or matches no setting of ASE. When the file states `_cell_formula_units_Z`
-   and a formula sum, the atom count per element has to agree with them.
+   standard one (`P c m n`, `C m m b`), or when the cell of a monoclinic group has another
+   unique axis than b. Every symbol item and every number item is read. A symbol that is no
+   name of the numbered group (short, full or old spelling), two numbers that differ, a
+   Hall symbol that cannot be read, and a file whose symmetry items name no group are refused.
+   The values '?' and '.' mean 'not given' and are no statement. An operation item that holds
+   only '?' or '.' is no list. A stated cell choice of a monoclinic group is read when ASE has
+   it (the item for setting, `:1` `:2` `:b1` `:b2` on the symbol, code `b1` `b2`), else
+   refused; a plain code `b` names the unique axis only. A file whose only symmetry statement
+   is a Hall symbol is refused when the symbol cannot be read or matches no setting of ASE.
+   When the file states `_cell_formula_units_Z` and a formula sum, the atom count per element
+   has to agree with them.
 3. An element symbol written in capitals (`SI`), which ASE reads as its first letter (S),
    is refused. A label that is only an atom name (`OW`, `CA1` next to `Si1`) is not,
    unless a formula sum names other elements than the labels read as. A file with
@@ -26,6 +32,7 @@ Standard library, numpy and ASE only. This file is the same in atoms-kit and mli
 from __future__ import annotations
 
 import re
+from fractions import Fraction
 from functools import lru_cache
 
 import numpy as np
@@ -37,11 +44,14 @@ ORTHO_GROUPS = range(16, 75)
 MONO_NO_CELL_CHOICE = frozenset({3, 4, 6, 10, 11})     # primitive cells: b1, b2 and b3 are one setting
 MAX_Z_ELEMENT = 94                                     # heavier elements are not read as a caps symbol
 ASE_NUMBER_TAGS = ("_space_group.it_number", "_space_group_it_number", "_symmetry_int_tables_number")
+NUMBER_TAGS = ASE_NUMBER_TAGS + ("_symmetry.int_tables_number",)
 SYMBOL_TAGS = ("_space_group_name_h-m_alt", "_symmetry_space_group_name_h-m", "_space_group.name_h-m_alt",
-               "_space_group.name_h-m_full", "_space_group_name_h-m_full")
-HALL_TAGS = ("_space_group.name_hall", "_space_group_name_hall", "_symmetry_space_group_name_hall")
+               "_space_group.name_h-m_full", "_space_group_name_h-m_full", "_space_group_name_h-m",
+               "_space_group.name_h-m_ref", "_space_group_name_h-m_ref", "_symmetry.space_group_name_h-m")
+HALL_TAGS = ("_space_group.name_hall", "_space_group_name_hall", "_symmetry_space_group_name_hall",
+             "_symmetry.space_group_name_hall")
 CODE_TAGS = ("_space_group.it_coordinate_system_code", "_space_group_it_coordinate_system_code",
-             "_symmetry_it_coordinate_system_code")
+             "_symmetry_it_coordinate_system_code", "_symmetry.it_coordinate_system_code")
 SYSTEM_TAGS = ("_space_group_crystal_system", "_space_group.crystal_system", "_symmetry_cell_setting")
 SITESYM_TAGS = ("_space_group_symop_operation_xyz", "_space_group_symop.operation_xyz",
                 "_symmetry_equiv_pos_as_xyz")
@@ -109,6 +119,13 @@ def _ase_ops(no: int, setting: int):
 # ── names of the space groups ───────────────────────────────────────────────
 
 _PERMUTATIONS = ((0, 1, 2), (1, 0, 2), (2, 0, 1), (2, 1, 0), (1, 2, 0), (0, 2, 1))   # abc ba-c cab -cba bca a-cb
+# The names C m m b (67) and C c c b (68) are the ba-c axis setting of the groups C m m e and C c c e. The double
+# glide plane e stands for a and b in these names, but the two settings do not have the same atom positions,
+# except for origin choice 1 of group 68. The value is the one ASE setting for which the name is right, or None.
+_OTHER_AXES = {67: ("cmmb", None), 68: ("cccb", 1)}
+_PLANES = "mabcnde"
+_ROTATIONS = ("2", "21")
+_CUBIC_FIRST = ("4", "41", "42", "43")
 
 
 def _relabel(token: str, perm: tuple) -> str:
@@ -119,10 +136,10 @@ def _relabel(token: str, perm: tuple) -> str:
 
 
 def _expand_e(lattice: str, tokens: list) -> set:
-    """Keys of a symbol; the double glide plane e stands for either of its two glide letters."""
+    """Keys of a symbol; the double glide plane e is also written as either of its two glide letters."""
     keys = {""}
     for j, tok in enumerate(tokens):
-        options = [c for c in "abc" if c != "abc"[j]] if tok == "e" else [tok]
+        options = [tok] + [c for c in "abc" if c != "abc"[j]] if tok == "e" else [tok]
         keys = {k + o for k in keys for o in options}
     return {_key(lattice) + k for k in keys}
 
@@ -148,9 +165,54 @@ def _names() -> tuple:
                 new_tokens = [_relabel(tokens[perm[j]], perm) for j in range(3)]
                 new_lattice = _relabel(lattice, perm) if lattice in "abc" else lattice
                 nonstd.setdefault(no, set()).update(_expand_e(new_lattice, new_tokens))
+    for no, (key, _) in _OTHER_AXES.items():
+        std[no].discard(key)
+        nonstd.setdefault(no, set()).add(key)
     for no in nonstd:
         nonstd[no] -= std[no]
     return std, nonstd, mono
+
+
+@lru_cache(maxsize=None)
+def _rows(no: int) -> tuple:
+    """The symbols of ASE for group `no` as lists of lower case tokens, lattice letter first."""
+    return tuple(tuple(sym.lower().split()) for n, _, sym in _table() if n == no)
+
+
+def _equivalent_keys(no: int, base: str) -> set:
+    """Keys of the spellings of a symbol that name the same group `no`: the symbol as written, the full symbol
+    (`P 21/n 21/m 21/a` for `P n m a`, `F 4/m -3 2/m` for `F m -3 m`), and the lattice letter H of an R group."""
+    tokens = [t for t in base.lower().split() if t]
+    keys = {_key(base)}
+    h_group = no in R_GROUPS and _key(base).startswith("h")
+    if h_group:
+        keys.add("r" + _key(base)[1:])
+    cubic = 195 <= no <= 230
+    for row in _rows(no) if no >= 16 else ():
+        if len(tokens) != len(row):
+            continue
+        out = ["r" if h_group else tokens[0]]
+        for j, (tok, target) in enumerate(zip(tokens[1:], row[1:])):
+            match = re.fullmatch(r"(\d+)/([a-z])", tok)
+            allowed = _ROTATIONS + (_CUBIC_FIRST if cubic and j == 0 else ())
+            out.append(match.group(2) if match and target in tuple(_PLANES) and match.group(1) in allowed else tok)
+        keys.add(_key("".join(out)))
+    if no in ORTHO_GROUPS and len(tokens) == 4:
+        out = [re.sub(r"^(?:2|21)/([a-z])$", r"\1", tok) for tok in tokens[1:]]
+        keys.add(_key(tokens[0] + "".join(out)))
+    return keys
+
+
+def _aliases(no: int) -> frozenset:
+    """Old and sloppy names that are no setting statement: the letters S and Z after the symbol of a group with
+    two origin choices, and the symbol of a cubic group written without the bar of -3 (`F m 3 m`)."""
+    std = _names()[0][no]
+    out = set()
+    if no not in R_GROUPS and no not in MONO_GROUPS and len(_settings_of(no)) == 2:
+        out.update(k + z for k in std for z in "sz")
+    if 195 <= no <= 230:
+        out.update(k.replace("-3", "3") for k in std if "-3" in k)
+    return frozenset(out)
 
 
 def _split_symbol(text) -> tuple:
@@ -182,30 +244,56 @@ def _mono_axis(base: str) -> tuple:
     return "b", key
 
 
+@lru_cache(maxsize=None)
+def _mono_variants(no: int) -> frozenset:
+    """Keys of the names a monoclinic group `no` has in other cell choices (other glide letter or centring)."""
+    out = set()
+    for tokens in _rows(no):
+        short = _key("".join(tokens))
+        lattices = "abci" if short[0] in "abci" else short[0]
+        glides = "abcn" if short[-1] in "abcn" else short[-1]
+        out.update(l + short[1:-1] + g for l in lattices for g in glides)
+    return frozenset(out)
+
+
+def _unread(no: int) -> tuple:
+    return "unread", f"is no name of space group {no} ({_symbol_of(no)}) that this reader knows"
+
+
 def _symbol_state(no: int, base: str):
-    """What the symbol says about the setting of group `no`: ('set', n), ('bad', why) or None."""
+    """What the symbol says about the setting of group `no`: ('set', n), ('bad', why), ('unread', why) or None.
+    A symbol that is no name of the group is 'unread'. ('only', n) is a name that is right for the ASE
+    setting n only."""
     std, nonstd, mono = _names()
-    key = _key(base)
     kind = _kind(no)
     if kind == "mono":
         axis, short = _mono_axis(base)
         if axis != "b":
             return "bad", f"the unique axis {axis}"
-        if short in mono.get(no, {}) or key in mono.get(no, {}):
-            return "set", mono[no].get(short, mono[no].get(key))
-        return "bad", "another cell choice"
-    if no in ORTHO_GROUPS and key not in std.get(no, ()) and key in nonstd.get(no, ()):
+        for key in (short, _key(base)):
+            if key in mono.get(no, {}):
+                return "set", mono[no][key]
+        return ("bad", "another cell choice") if short in _mono_variants(no) else _unread(no)
+    keys = _equivalent_keys(no, base)
+    if keys & std[no]:
+        return ("set", 1) if no in R_GROUPS and _key(base).startswith("h") else None
+    if no in _OTHER_AXES and _OTHER_AXES[no][0] in keys and _OTHER_AXES[no][1]:
+        return "only", _OTHER_AXES[no][1]
+    if no in ORTHO_GROUPS and keys & nonstd.get(no, set()):
         return "bad", "another axis setting"
-    return None
+    return None if keys & _aliases(no) else _unread(no)
 
 
+@lru_cache(maxsize=None)
 def _numbers_of_symbol(base: str) -> list:
+    """The numbers of the groups that the symbol names: those of which it is a name in the standard setting,
+    else those of which it is the name of another axis setting."""
     std, nonstd, _ = _names()
-    key = _key(base)
-    found = sorted(no for no, keys in std.items() if key in keys)
-    if not found:
-        found = sorted(no for no, keys in nonstd.items() if key in keys)
-    return found
+    for names in (std, nonstd):
+        found = [no for no in range(1, 231) if _equivalent_keys(no, base) & names.get(no, set())]
+        if found:
+            return found
+    return [no for no in range(1, 231) if _equivalent_keys(no, base) & _aliases(no)]
 
 
 # ── Hall symbols ────────────────────────────────────────────────────────────
@@ -223,15 +311,62 @@ _TO_AXIS = {"z": np.eye(3, dtype=int), "x": np.array([[0, 0, 1], [1, 0, 0], [0, 
             "y": np.array([[0, 1, 0], [0, 0, 1], [1, 0, 0]])}
 
 
+def _triplet(text: str, whole: str) -> tuple:
+    """(matrix, shift in 1/12) of a change of basis such as x-z,y,z."""
+    parts = text.replace(" ", "").lower().split(",")
+    if len(parts) != 3:
+        raise ValueError(f"not a Hall symbol: {whole!r}")
+    matrix, shift = np.zeros((3, 3), dtype=int), np.zeros(3, dtype=int)
+    for i, part in enumerate(parts):
+        for sign, term in re.findall(r"([+-]?)([^+-]+)", part):
+            factor = -1 if sign == "-" else 1
+            if term in ("x", "y", "z"):
+                matrix[i, "xyz".index(term)] += factor
+            elif re.fullmatch(r"\d+(?:/\d+)?", term):
+                value = Fraction(term) * 12
+                if value.denominator != 1:
+                    raise ValueError(f"not a Hall symbol: {whole!r}")
+                shift[i] += factor * int(value)
+            else:
+                raise ValueError(f"not a Hall symbol: {whole!r}")
+    if round(abs(np.linalg.det(matrix))) != 1:
+        raise ValueError(f"not a Hall symbol: {whole!r}")
+    return matrix, shift
+
+
+def _change_basis(ops, basis: tuple, whole: str) -> frozenset:
+    """The operations in the new basis. The direction of the change is not the same in every source, so the
+    result counts only when both directions give the same operations."""
+    matrix, shift = basis
+    inverse = np.rint(np.linalg.inv(matrix)).astype(int)
+    results = []
+    for m, m_inv, s in ((matrix, inverse, shift), (inverse, matrix, -inverse @ shift)):
+        out = set()
+        for rot1, trans1 in ops:
+            rot = m @ np.array(rot1).reshape(3, 3) @ m_inv
+            trans = (m @ np.array(trans1) + (np.eye(3, dtype=int) - rot) @ s) % 12
+            out.add((tuple(int(x) for x in rot.ravel()), tuple(int(x) for x in trans)))
+        results.append(frozenset(out))
+    if results[0] != results[1]:
+        raise ValueError(f"not a Hall symbol that this reader can read: {whole!r}")
+    return results[0]
+
+
 def hall_operations(text: str) -> frozenset:
     """All symmetry operations of a Hall symbol as (rotation, translation in 1/12) tuples.
     Raises ValueError for a symbol that is not valid."""
-    s = text.strip()
+    s = text.replace("_", " ").strip()
     shift = np.zeros(3, dtype=int)
+    basis = None
     match = re.search(r"\(\s*(-?\d+)\s+(-?\d+)\s+(-?\d+)\s*\)", s)
     if match:
         shift = np.array([int(g) for g in match.groups()])
         s = s[:match.start()]
+    else:
+        match = re.search(r"\(([^()]*[xyz][^()]*)\)", s)
+        if match:
+            basis = _triplet(match.group(1), text)
+            s = s[:match.start()]
     tokens = s.split()
     if not tokens or tokens[0].lstrip("-").upper() not in _CENTRING:
         raise ValueError(f"not a Hall symbol: {text!r}")
@@ -294,6 +429,8 @@ def hall_operations(text: str) -> frozenset:
         rot = np.array(rot1).reshape(3, 3)
         trans = (np.array(trans1) + (eye - rot) @ shift) % 12
         out.add((rot1, tuple(int(x) for x in trans)))
+    if basis is not None:
+        return _change_basis(out, basis, text)
     return frozenset(out)
 
 
@@ -308,11 +445,8 @@ def _hall_match(ops, numbers) -> list:
 
 # ── what a block states ─────────────────────────────────────────────────────
 
-def _first(block, tags):
-    for tag in tags:
-        if tag in block:
-            return block[tag]
-    return None
+PLACEHOLDERS = ("", "?", ".")
+IGNORED_TAGS = SYSTEM_TAGS + ("_symmetry_equiv_pos_site_id", "_space_group_symop_id", "_space_group_symop.id")
 
 
 def _text(value) -> str:
@@ -321,28 +455,51 @@ def _text(value) -> str:
     return str(value).strip()
 
 
-def _number_of(block):
-    value = _first(block, ASE_NUMBER_TAGS)
-    try:
-        no = int(_text(value)) if value is not None else None
-    except ValueError:
-        return None
-    return no if no is not None and 1 <= no <= 230 else None
+def _values(block, tags) -> list:
+    """The values of the items that are present and not '?' or '.' (which a CIF uses for 'not given')."""
+    out = []
+    for tag in tags:
+        if tag in block and _text(block[tag]).strip("'\"") not in PLACEHOLDERS:
+            out.append(_text(block[tag]))
+    return out
+
+
+def _first(block, tags):
+    values = _values(block, tags)
+    return values[0] if values else None
+
+
+def _numbers_of(block) -> list:
+    """The space group numbers of the number items. Raises CifRefused for a value that is no number from 1 to 230
+    and for two items that differ."""
+    found = []
+    for value in _values(block, NUMBER_TAGS):
+        match = re.fullmatch(r"(\d+)(?:\.0*)?", value.strip("'\""))
+        if not match or not 1 <= int(match.group(1)) <= 230:
+            raise CifRefused(f"the space group number '{value}' is no number from 1 to 230; correct it or {LISTING}")
+        found.append(int(match.group(1)))
+    if len(set(found)) > 1:
+        raise CifRefused(f"the file gives two different space group numbers ({', '.join(map(str, found))}); "
+                         f"keep one or {LISTING}")
+    return found[:1]
 
 
 def _has_operations(block) -> bool:
     """True when the block lists symmetry operations. The values '?' and '.' are no list."""
-    value = _first(block, SITESYM_TAGS)
+    value = next((block[tag] for tag in SITESYM_TAGS if tag in block), None)
     values = value if isinstance(value, (list, tuple)) else [value]
-    return any(isinstance(v, str) and v.strip() not in ("", "?", ".") for v in values)
+    return any(isinstance(v, str) and v.strip() not in PLACEHOLDERS for v in values)
 
 
-def _without_placeholder(block):
-    """The block without an operation item that holds only '?' or '.', which ASE reads as a list."""
+def _without_placeholders(block):
+    """The block without an operation item that holds only '?' or '.', which ASE reads as a list, and without
+    a setting item that holds one, which ASE cannot read."""
     from ase.io.cif import CIFBlock
-    if not any(tag in block for tag in SITESYM_TAGS):
+    drop = {tag for tag in SITESYM_TAGS if tag in block}
+    drop |= {tag for tag in (SETTING_TAG,) + NUMBER_TAGS if tag in block and _text(block[tag]) in PLACEHOLDERS}
+    if not drop:
         return block
-    return CIFBlock(block.name, {k: v for k, v in block._tags.items() if k not in SITESYM_TAGS})
+    return CIFBlock(block.name, {k: v for k, v in block._tags.items() if k not in drop})
 
 
 def _cell_axes(block):
@@ -396,39 +553,60 @@ def _code_state(no: int, kind: str, code: str):
     return ("set", 1) if match and match.group(2) == "abc" else None
 
 
-def _statements(block, no, symbol):
-    """[(source text, ('set', n) or ('bad', why))] for the setting of group `no`."""
+RHOMB_SUFFIXES = {"h": 1, "hex": 1, "hexagonal": 1, "r": 2, "rhomb": 2, "rhombohedral": 2}
+AXIS_NAMES = "abc|ba-c|cab|-cba|bca|a-cb"
+
+
+def _suffix_state(no: int, kind: str, suffix: str):
+    """What the suffix after the colon of a symbol says about the setting of group `no`."""
+    if kind == "mono":
+        return _mono_state(no, suffix, "setting", True)
+    if kind == "rhomb":
+        return ("set", RHOMB_SUFFIXES[suffix]) if suffix in RHOMB_SUFFIXES else _unknown_suffix(suffix)
+    match = re.fullmatch(rf"([12]?)({AXIS_NAMES})?", suffix) if no in ORTHO_GROUPS else re.fullmatch(r"([12])()", suffix)
+    if not match or not suffix:
+        return _unknown_suffix(suffix)
+    origin, axes = match.groups()
+    if axes not in (None, "", "abc"):
+        return "bad", f"the axis setting '{axes}'"
+    if origin:
+        return ("set", int(origin)) if kind == "origin" else _unknown_suffix(suffix)
+    return None
+
+
+def _unknown_suffix(suffix: str) -> tuple:
+    return "unread", f"has the suffix ':{suffix}', which this reader does not know for this group"
+
+
+def _statements(block, no, symbols):
+    """[(source text, (state, value))] for the setting of group `no`: state 'set' (value the ASE setting),
+    'bad' (a setting that this reader does not use) or 'unread' (an item that this reader cannot read)."""
     kind = _kind(no)
     out = []
-    base, suffix = _split_symbol(symbol) if symbol else (None, None)
-    if suffix is not None and kind == "origin" and suffix in ("1", "2"):
-        out.append((f"the symbol '{symbol}'", ("set", int(suffix))))
-    if suffix is not None and kind == "rhomb" and suffix in ("h", "r"):
-        out.append((f"the symbol '{symbol}'", ("set", 1 if suffix == "h" else 2)))
-    if suffix is not None and kind == "mono":
-        out.append((f"the suffix of the symbol '{symbol}'", _mono_state(no, suffix, "setting", True)))
-    if base and (suffix is None or no in MONO_GROUPS or no in ORTHO_GROUPS):
+    for symbol in symbols:
+        base, suffix = _split_symbol(symbol)
+        if suffix is not None:
+            state = _suffix_state(no, kind, suffix)
+            if state:
+                out.append((f"the symbol '{symbol}'" if kind != "mono" else f"the suffix of the symbol '{symbol}'", state))
         state = _symbol_state(no, base)
         if state:
             out.append((f"the symbol '{symbol}'" if suffix is None else
                         f"the cell choice named in the symbol '{symbol}'", state))
-    code = _first(block, CODE_TAGS)
-    if code is not None:
-        state = _code_state(no, kind, _text(code))
+    for code in _values(block, CODE_TAGS):
+        state = _code_state(no, kind, code)
         if state:
-            out.append((f"the coordinate system code '{_text(code)}'", state))
-    hall = _first(block, HALL_TAGS)
-    if hall is not None:
+            out.append((f"the coordinate system code '{code}'", state))
+    for hall in _values(block, HALL_TAGS):
         try:
-            ops = hall_operations(_text(hall))
+            ops = hall_operations(hall)
         except ValueError:
-            ops = None
-        if ops is not None:
-            found = _hall_match(ops, {no})
-            out.append((f"the Hall symbol '{_text(hall)}'",
-                        ("set", found[0][1]) if found else ("bad", "this Hall symbol")))
-    if SETTING_TAG in block:
-        text = _text(block[SETTING_TAG])
+            out.append((f"the Hall symbol '{hall}'", ("unread", "cannot be read by this reader")))
+            continue
+        found = _hall_match(ops, {no})
+        out.append((f"the Hall symbol '{hall}'", ("set", found[0][1]) if found else ("bad", "this Hall symbol")))
+    text = _first(block, (SETTING_TAG,))
+    if text is not None:
         if kind == "mono":
             state = _mono_state(no, text, "setting", True)
         else:
@@ -437,7 +615,7 @@ def _statements(block, no, symbol):
                                                                          f"does not have for this group")
         if state:
             out.append(("the item _symmetry_space_group_setting", state))
-    system = _text(_first(block, SYSTEM_TAGS)).lower() if _first(block, SYSTEM_TAGS) is not None else ""
+    system = (_first(block, SYSTEM_TAGS) or "").lower()
     if kind == "rhomb" and system in ("hexagonal", "rhombohedral"):
         out.append((f"the crystal system '{system}'", ("set", 1 if system == "hexagonal" else 2)))
     return out
@@ -457,12 +635,14 @@ def _check_unique_axis(block, no: int, standard: str) -> None:
                          f"from 90) or {LISTING}")
 
 
-def _setting_of(block, no: int, symbol):
+def _setting_of(block, no: int, symbols):
     """The ASE setting of group `no` that the file states. Raises CifRefused."""
     kind = _kind(no)
     standard = _symbol_of(no)
-    found = _statements(block, no, symbol)
+    found = _statements(block, no, symbols)
     for source, (state, value) in found:
+        if state == "unread":
+            raise CifRefused(f"{source} {value}; correct or remove it, or {LISTING}")
         if state == "bad":
             raise CifRefused(
                 f"{source} names a setting of space group {no} ({standard}) that this reader does not use "
@@ -470,7 +650,14 @@ def _setting_of(block, no: int, symbol):
                 f"standard setting or {LISTING}")
     if kind == "mono":
         _check_unique_axis(block, no, standard)
-    settings = sorted({value for _, (_, value) in found})
+    settings = sorted({value for _, (state, value) in found if state == "set"})
+    for source, (state, value) in found:
+        if state == "only" and settings and settings != [value]:
+            raise CifRefused(
+                f"{source} names a setting of space group {no} ({standard}) that this reader does not use "
+                f"(another axis setting, which has the atom positions of the symbol only with origin choice "
+                f"{value}), and it would read the standard setting instead; give the structure in the "
+                f"standard setting or {LISTING}")
     if len(settings) > 1:
         raise CifRefused(f"the file states two different settings of space group {no} ({standard}) "
                          f"({'; '.join(source for source, _ in found)}); keep one or {LISTING}")
@@ -494,41 +681,66 @@ def _setting_of(block, no: int, symbol):
     return 1
 
 
+def _unknown_items(block) -> list:
+    """Items of the block that start with _symmetry or _space_group, have a value and are none that this
+    module reads."""
+    known = set(NUMBER_TAGS + SYMBOL_TAGS + HALL_TAGS + CODE_TAGS + SITESYM_TAGS + IGNORED_TAGS + (SETTING_TAG,))
+    return [tag for tag in block._tags if tag.startswith(("_symmetry", "_space_group")) and tag not in known
+            and _text(block[tag]).strip("'\"") not in PLACEHOLDERS]
+
+
+def _group_of(numbers, symbols, halls):
+    """The number of the space group that the file names, or None when it names none. Raises CifRefused."""
+    if numbers:
+        return numbers[0]
+    if symbols:
+        base = _split_symbol(symbols[0])[0]
+        found = _numbers_of_symbol(base)
+        if len(found) == 1:
+            return found[0]
+        if found:
+            raise CifRefused(f"the symbol '{symbols[0]}' names more than one space group ({', '.join(map(str, found))}); "
+                             f"add _space_group_IT_number or {LISTING}")
+    if halls:
+        try:
+            found = _hall_match(hall_operations(halls[0]), None)
+        except ValueError:
+            found = None
+        if found:
+            return found[0][0]
+        if not symbols:
+            raise CifRefused(f"the only symmetry statement of the file is the Hall symbol '{halls[0]}', which this "
+                             f"reader cannot read or which is no setting of a space group that ASE has; give the "
+                             f"space group number and symbol with its setting or {LISTING}")
+    if symbols:
+        axis = _mono_axis(_split_symbol(symbols[0])[0])[0]
+        if axis != "b":
+            raise CifRefused(f"the symbol '{symbols[0]}' names a monoclinic group with the unique axis {axis}, but this "
+                             f"reader uses the unique axis b; give the structure with the unique axis b (beta is "
+                             f"the angle that differs from 90) or {LISTING}")
+        raise CifRefused(f"the symbol '{symbols[0]}' is no name of a space group that this reader knows, and the file "
+                         f"has no number or Hall symbol that says which group it is; add _space_group_IT_number "
+                         f"or {LISTING}")
+    return None
+
+
 def _fixed_block(block):
     """The block with the setting of its space group written out, or the block itself.
     Raises CifRefused. Blocks with a list of operations come back unchanged."""
     from ase.io.cif import CIFBlock
     if _has_operations(block):
         return block
-    block = _without_placeholder(block)
-    no = _number_of(block)
-    symbol = _first(block, SYMBOL_TAGS)
-    symbol = _text(symbol) if symbol is not None else None
-    base = _split_symbol(symbol)[0] if symbol else None
-    if no is None and base:
-        numbers = _numbers_of_symbol(base)
-        if not numbers:
-            return block
-        no = numbers[0]
-        if len(numbers) > 1:
-            return block
+    block = _without_placeholders(block)
+    numbers, symbols, halls = _numbers_of(block), _values(block, SYMBOL_TAGS), _values(block, HALL_TAGS)
+    no = _group_of(numbers, symbols, halls)
     if no is None:
-        hall = _first(block, HALL_TAGS)
-        if hall is None:
-            return block
-        try:
-            found = _hall_match(hall_operations(_text(hall)), None)
-        except ValueError:
-            found = None
-        if not found:
-            raise CifRefused(f"the only symmetry statement of the file is the Hall symbol '{_text(hall)}', which this "
-                             f"reader cannot read or which is no setting of a space group that ASE has; give the "
-                             f"space group number and symbol with its setting or {LISTING}")
-        no = found[0][0]
-    setting = _setting_of(block, no, symbol)
-    if _kind(no) in ("plain", "ortho") and _number_of(block) == no:
+        unknown = [tag for tag in CODE_TAGS + (SETTING_TAG,) if _values(block, (tag,))] + _unknown_items(block)
+        if unknown:
+            raise CifRefused(f"the file states its symmetry only in {', '.join(unknown)}, which says no space group; "
+                             f"add _space_group_IT_number or {LISTING}")
         return block
-    tags = {k: v for k, v in block._tags.items() if k not in ASE_NUMBER_TAGS}
+    setting = _setting_of(block, no, symbols)
+    tags = {k: v for k, v in block._tags.items() if k not in NUMBER_TAGS}
     tags["_symmetry_int_tables_number"] = no
     tags[SETTING_TAG] = setting
     return CIFBlock(block.name, tags)
