@@ -777,3 +777,18 @@ def test_the_usual_short_spellings_of_unique_axis_b_are_read(tmp_path, compact, 
 def test_p2111_is_the_unique_axis_a_and_is_refused_for_that_reason(tmp_path):
     for header in ("_symmetry_space_group_name_H-M 'P2111'", "_symmetry_space_group_name_H-M 'P2111'\n_space_group_IT_number 4"):
         assert "unique axis a" in refusal(tmp_path, cif_text(MONO, header, [ATOM]))
+
+
+def test_file_without_a_structure_block_is_refused_with_a_sentence(tmp_path):
+    assert issubclass(cs.CifRefused, ValueError)
+    for text in ("", "\n", "data_empty\n_cell_length_a 4.0\n_cell_length_b 4.0\n_cell_length_c 4.0\n"
+                 "_cell_angle_alpha 90\n_cell_angle_beta 90\n_cell_angle_gamma 90\n"):
+        for kw in ({}, {"index": 0}, {"index": slice(None)}):
+            message = refusal_kw(tmp_path, text, **kw)
+            assert "no data block with a structure" in message
+
+
+def refusal_kw(tmp_path, text, **kw):
+    with pytest.raises(cs.CifRefused) as info:
+        read(tmp_path, text, **kw)
+    return str(info.value)

@@ -873,6 +873,6 @@ def read_cif(path, index=-1, **kwargs):
             if not _has_operations(block):
                 _check_formula(block, atoms)
             images.append(atoms)
-    if isinstance(index, slice):
-        return images[index]
+    if not images:
+        raise CifRefused("the file has no data block with a structure (a cell and atom sites)")
     return images[index]
