@@ -360,6 +360,8 @@ def _cell_axes(block):
 def _code_state(no: int, kind: str, code: str):
     c = code.strip().strip("'\"").lower()
     if kind == "mono":
+        if c == "b":
+            return ("set", 1) if no in MONO_NO_CELL_CHOICE else None
         if c in ("b1", "b2", "b3") and no in MONO_NO_CELL_CHOICE:
             return "set", 1
         if c == "b1" or c == "b2" and len(_settings_of(no)) == 2:

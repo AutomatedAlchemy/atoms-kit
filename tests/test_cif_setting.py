@@ -310,3 +310,11 @@ def test_placeholder_instead_of_operations_is_no_list(tmp_path, item):
 def test_full_symbol_tag_is_read(tmp_path):
     header = "_space_group_name_H-M_full 'F d -3 m :2'"
     assert len(read(tmp_path, cif_text(CUBIC, header, [SI]))) == 8
+
+
+@pytest.mark.parametrize("no", [3, 4, 5, 6, 10, 11, 12, 14, 15])
+def test_plain_b_as_coordinate_system_code_names_the_unique_axis_only(tmp_path, no):
+    atoms = ["O1 O 0.1 0.2 0.3"]
+    plain = read(tmp_path, cif_text(MONO, f"_space_group_IT_number {no}", atoms))
+    coded = read(tmp_path, cif_text(MONO, f"_space_group_IT_number {no}\n_space_group.IT_coordinate_system_code b", atoms))
+    assert sorted_frac(coded) == sorted_frac(plain)
