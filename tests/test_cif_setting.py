@@ -605,3 +605,30 @@ def test_no_other_pattern_is_slow_on_long_hostile_text():
     for text in hostile:
         for func in (cs._split_symbol, cs._mono_axis, cs.hall_operations):
             assert _seconds(func, text)[1] < 2, (func.__name__, text[:20])
+
+
+def _operation_loop(tag, no, setting):
+    return f"loop_\n{tag}\n" + "".join(f"'{op}'\n" for op in op_strings(no, setting))
+
+
+@pytest.mark.parametrize("placeholder", [
+    "_space_group_symop_operation_xyz ?", "_space_group_symop_operation_xyz .", "_space_group_symop.operation_xyz ?",
+    "loop_\n_space_group_symop_operation_xyz\n?"])
+@pytest.mark.parametrize("real", ["_symmetry_equiv_pos_as_xyz", "_space_group_symop.operation_xyz"])
+@pytest.mark.parametrize("first", [True, False])
+def test_an_operation_item_that_is_only_a_placeholder_does_not_hide_a_real_list(tmp_path, placeholder, real, first):
+    if real in placeholder:
+        pytest.skip("the same item")
+    # the list is that of P 21/n, the number says 14, which the reader would take as P 21/c
+    listed = _operation_loop(real, 14, 2)
+    alone = read(tmp_path, cif_text(MONO, f"_space_group_IT_number 14\n{listed}", [ATOM]))
+    header = f"{placeholder}\n{listed}" if first else f"{listed}{placeholder}"
+    both = read(tmp_path, cif_text(MONO, f"_space_group_IT_number 14\n{header}", [ATOM]))
+    assert len(both) == 4 and sorted_frac(both) == sorted_frac(alone)
+    assert sorted_frac(both) != sorted_frac(read(tmp_path, cif_text(MONO, "_space_group_IT_number 14", [ATOM])))
+
+
+def test_a_real_operation_list_next_to_a_placeholder_is_not_checked_against_z(tmp_path):
+    header = "_space_group_IT_number 14\n_cell_formula_units_Z 8\n_chemical_formula_sum O\n_space_group_symop_operation_xyz ?\n" \
+             + _operation_loop("_symmetry_equiv_pos_as_xyz", 14, 1)
+    assert len(read(tmp_path, cif_text(MONO, header, [ATOM]))) == 4

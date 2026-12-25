@@ -484,18 +484,21 @@ def _numbers_of(block) -> list:
     return found[:1]
 
 
-def _has_operations(block) -> bool:
-    """True when the block lists symmetry operations. The values '?' and '.' are no list."""
-    value = next((block[tag] for tag in SITESYM_TAGS if tag in block), None)
+def _is_list(value) -> bool:
     values = value if isinstance(value, (list, tuple)) else [value]
     return any(isinstance(v, str) and v.strip() not in PLACEHOLDERS for v in values)
 
 
+def _has_operations(block) -> bool:
+    """True when an operation item of the block lists symmetry operations. The values '?' and '.' are no list."""
+    return any(tag in block and _is_list(block[tag]) for tag in SITESYM_TAGS)
+
+
 def _without_placeholders(block):
     """The block without an operation item that holds only '?' or '.', which ASE reads as a list, and without
-    a setting item that holds one, which ASE cannot read."""
+    a setting item that holds one, which ASE cannot read. An item with a real list stays."""
     from ase.io.cif import CIFBlock
-    drop = {tag for tag in SITESYM_TAGS if tag in block}
+    drop = {tag for tag in SITESYM_TAGS if tag in block and not _is_list(block[tag])}
     drop |= {tag for tag in (SETTING_TAG,) + NUMBER_TAGS if tag in block and _text(block[tag]) in PLACEHOLDERS}
     if not drop:
         return block
@@ -726,10 +729,11 @@ def _group_of(numbers, symbols, halls):
 
 def _fixed_block(block):
     """The block with the setting of its space group written out, or the block itself.
-    Raises CifRefused. Blocks with a list of operations come back unchanged."""
+    Raises CifRefused. A block with a list of operations comes back with its list, without the operation
+    items that hold only a placeholder."""
     from ase.io.cif import CIFBlock
     if _has_operations(block):
-        return block
+        return _without_placeholders(block)
     block = _without_placeholders(block)
     numbers, symbols, halls = _numbers_of(block), _values(block, SYMBOL_TAGS), _values(block, HALL_TAGS)
     no = _group_of(numbers, symbols, halls)
@@ -850,7 +854,7 @@ def read_cif(path, index=-1, **kwargs):
             _check_elements(block)
             fixed = _fixed_block(block)
             atoms = fixed.get_atoms(False, False, True, kwargs.get("fractional_occupancies", True))
-            if fixed is not block or not _has_operations(block):
+            if not _has_operations(block):
                 _check_formula(block, atoms)
             images.append(atoms)
     if isinstance(index, slice):
