@@ -407,3 +407,16 @@ def test_hall_only_file_is_checked_against_its_other_statements(tmp_path, hall, 
         assert sorted_frac(read(tmp_path, cif_text(MONO, header, atoms))) == sorted_frac(listed)
     else:
         assert "two different settings" in refusal(tmp_path, cif_text(MONO, header, atoms))
+
+
+@pytest.mark.parametrize("hall", ["P 2x", "B 2 c2", "-P 2xn", "not a symbol", "P 7"])
+def test_file_with_only_a_hall_symbol_that_matches_no_setting_of_ase_is_refused(tmp_path, hall):
+    text = refusal(tmp_path, cif_text(MONO, f"_space_group_name_Hall '{hall}'", ["O1 O 0.1 0.2 0.3"]))
+    assert f"'{hall}'" in text and "symmetry operations" in text
+
+
+def test_hall_symbol_next_to_other_statements_is_not_the_only_one(tmp_path):
+    atoms = ["O1 O 0.1 0.2 0.3"]
+    for header in ("_space_group_name_Hall 'not a symbol'\n_symmetry_space_group_name_H-M 'P 21/c'",
+                   "_space_group_name_Hall 'not a symbol'\n_space_group_IT_number 14"):
+        assert len(read(tmp_path, cif_text(MONO, header, atoms))) == 4

@@ -14,7 +14,8 @@ Standard library, numpy and ASE only. This file is the same in atoms-kit and mli
    standard one, or when the cell of a monoclinic group has another unique axis than b, the
    file is refused with `CifRefused`. An operation item that holds only '?' or '.' is no list. A stated cell choice of a monoclinic
    group is read when ASE has it (the item for setting, `:1` `:2` `:b1` `:b2` on the symbol, code `b1` `b2`),
-   else refused; a plain code `b` names the unique axis only. When the file states `_cell_formula_units_Z`
+   else refused; a plain code `b` names the unique axis only. A file whose only symmetry statement is a Hall symbol is refused when the symbol cannot be
+   read or matches no setting of ASE. When the file states `_cell_formula_units_Z`
    and a formula sum, the atom count per element has to agree with them.
 3. An element symbol written in capitals (`SI`), which ASE reads as its first letter (S),
    is refused. A label that is only an atom name (`OW`, `CA1` next to `Si1`) is not. A file with
@@ -517,9 +518,11 @@ def _fixed_block(block):
         try:
             found = _hall_match(hall_operations(_text(hall)), None)
         except ValueError:
-            return block
+            found = None
         if not found:
-            return block
+            raise CifRefused(f"the only symmetry statement of the file is the Hall symbol '{_text(hall)}', which this "
+                             f"reader cannot read or which is no setting of a space group that ASE has; give the "
+                             f"space group number and symbol with its setting or {LISTING}")
         no = found[0][0]
     setting = _setting_of(block, no, symbol)
     if _kind(no) in ("plain", "ortho") and _number_of(block) == no:
