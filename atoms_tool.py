@@ -180,14 +180,20 @@ def cmd_convert(src: str, dst: str) -> dict:
     return out
 
 
+def _wrapped(pos, box):
+    box = np.asarray(box, dtype=float)
+    wrapped = np.mod(np.asarray(pos, dtype=float), box)
+    wrapped[wrapped >= box] = 0.0                  # -1e-17 wraps to the edge itself
+    return wrapped
+
+
 def _periodic_min_distance(pos, box) -> float:
     """Smallest distance between two atoms when the orthogonal box is repeated in all three
     directions. The atoms are wrapped into the box first, as a reader of CIF or POSCAR does."""
     from scipy.spatial import cKDTree
 
     box = np.asarray(box, dtype=float)
-    wrapped = np.mod(np.asarray(pos, dtype=float), box)
-    wrapped[wrapped >= box] = 0.0                  # -1e-17 wraps to the edge itself
+    wrapped = _wrapped(pos, box)
     d, _ = cKDTree(wrapped, boxsize=box).query(wrapped, k=2)
     return float(d[:, 1].min())
 
@@ -197,21 +203,36 @@ def _seam_warning(src, fmt, pos, box, pbc=None, from_atoms_kit=False):
     the closest pair inside the box, so the periodic cell that CIF and POSCAR write is wrong
     at the faces. Atoms outside 0..box (a structure centred on the origin) count at their
     wrapped place. Also a text when the source is an atoms-kit file (it has real grain ids, 0 or more)
-    whose pbc flags say F on some axis: its builder found the structure not periodic there.
+    whose pbc flags say F on some axis: its builder found the structure not periodic there. That
+    text names the distances only when the faces are where the closest pair is.
     None otherwise."""
-    if box is None or len(pos) < 2 or min(box) <= 0:
+    if box is None or len(pos) == 0 or min(box) <= 0:
         return None
+    flagged = " ".join("xyz"[a] for a in range(3) if not pbc[a]) if from_atoms_kit and pbc is not None and len(pbc) == 3 else ""
+    name, writes = os.path.basename(src), "CIF" if fmt == "cif" else "POSCAR"
+    if len(pos) < 2:
+        if not flagged:
+            return None
+        return (f"{name} is marked not periodic in {flagged} (pbc flag F). {writes} can only describe a "
+                f"periodic cell, so the converted file is periodic in all three directions.")
     inside = core.min_distance(pos)
     seam = _periodic_min_distance(pos, box)
-    flagged = " ".join("xyz"[a] for a in range(3) if not pbc[a]) if from_atoms_kit and pbc is not None and len(pbc) == 3 else ""
-    if seam >= 0.95 * inside and not flagged:
+    close = seam < 0.95 * inside
+    if not close and not flagged:
         return None
-    lead = (f"{os.path.basename(src)} is marked not periodic in {flagged} (pbc flag F)" if flagged
-            else f"{os.path.basename(src)} is not periodic")
-    return (f"{lead}: with periodic images, atoms are as close as "
-            f"{seam:.2f} A (across the box faces), and the closest pair inside the box is {inside:.2f} A. "
-            f"{'CIF' if fmt == 'cif' else 'POSCAR'} can only describe a periodic cell, so the "
-            f"converted file {'has atoms that close at its faces' if seam < 0.95 * inside else 'is periodic in all three directions'}.")
+    lead = f"{name} is marked not periodic in {flagged} (pbc flag F)" if flagged else f"{name} is not periodic"
+    if close:
+        dist = (f": with periodic images, atoms are as close as {seam:.2f} A (across the box faces), "
+                f"and the closest pair inside the box is {inside:.2f} A. ")
+    else:
+        # the flag alone: the closest pair is inside the box, so the number above is not a distance across the faces
+        reach = 2.0 * inside
+        across = core.seam_distance(_wrapped(pos, box), box, [0, 1, 2], reach)
+        found = f"the smallest distance across the box faces is {across:.2f} A" if across is not None \
+            else f"no pair across the box faces is closer than {reach:.2f} A"
+        dist = f": {found}, and the closest pair inside the box is {inside:.2f} A. "
+    return (f"{lead}{dist}{writes} can only describe a periodic cell, so the converted file "
+            f"{'has atoms that close at its faces' if close else 'is periodic in all three directions'}.")
 
 
 def _write(path, text):
