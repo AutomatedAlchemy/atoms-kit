@@ -163,10 +163,11 @@ def cmd_convert(src: str, dst: str) -> dict:
         atoms = Atoms(symbols=species, positions=pos, cell=cell, pbc=True)
         write(dst, atoms, format="vasp" if fmt == "poscar" else "cif")
         if fmt_of(src) in ("extxyz", "xyz", "lmp"):
-            gid = d.get("grain_id")
-            # convert writes grain_id -1 for a foreign file, so only real grain ids count as a kit build
-            warning = _seam_warning(src, fmt, pos, box, pbc=d.get("pbc"),
-                                    from_atoms_kit=gid is not None and bool(np.any(np.asarray(gid) >= 0)))
+            gid = None if d.get("grain_id") is None else np.asarray(d["grain_id"])
+            # convert writes grain_id -1 for a foreign file, so only real grain ids count as a kit build;
+            # a foreign file can have a grain_id column of text
+            kit_build = gid is not None and np.issubdtype(gid.dtype, np.integer) and bool(np.any(gid >= 0))
+            warning = _seam_warning(src, fmt, pos, box, pbc=d.get("pbc"), from_atoms_kit=kit_build)
     out = {"src": src, "dst": dst, "format": fmt, "n_atoms": len(pos), "kept": kept}
     if warning:
         out["warning"] = warning

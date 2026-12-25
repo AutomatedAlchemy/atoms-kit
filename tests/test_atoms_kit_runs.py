@@ -659,6 +659,19 @@ def test_convert_does_not_take_a_converted_foreign_file_for_a_kit_build(env):
             assert "warning" not in tool.cmd_convert("foreign.extxyz", name), (source, name)
 
 
+def test_convert_of_a_foreign_extxyz_with_a_text_grain_id_column_still_converts(env):
+    from ase.build import bulk
+    from ase.io import write
+
+    tool = lib.load("tool", "atoms_tool.py")
+    atoms = bulk("Au", cubic=True).repeat((2, 2, 2))
+    atoms.arrays["grain_id"] = np.array(["a"] * len(atoms))
+    write("text_gid.extxyz", atoms, format="extxyz")
+    for name in ("text_gid.cif", "text_gid.vasp"):
+        assert tool.cmd_convert("text_gid.extxyz", name)["n_atoms"] == len(atoms)
+        assert Path(name).is_file()
+
+
 def test_from_cif_with_fake_cifsearch_and_orient_from(shared):
     # [100] along z; lab x = [001] (shortest normal direction, c < a*sqrt(3)). Hand plane
     # periods: along x c/2, along y a*sqrt(3)/2 (two planes each), along z a/2; box just
