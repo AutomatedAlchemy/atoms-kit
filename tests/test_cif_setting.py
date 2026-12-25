@@ -233,11 +233,13 @@ def test_capital_element_symbol_is_refused(tmp_path, label, ase_reads, element):
     assert f"'{label}'" in text and f"'{ase_reads}'" in text and f"('{element}')" in text
 
 
-def test_label_only_file_is_refused_for_capitals_and_allowed_next_to_proper_symbols(tmp_path):
+def test_label_only_file_is_refused_for_capitals_also_next_to_proper_symbols(tmp_path):
     header = "_symmetry_space_group_name_H-M 'P 1'"
     assert "'SI1'" in refusal(tmp_path, cif_text(CUBIC, header, ["SI1 0.1 0.2 0.3", "O1 0.5 0.5 0.5"], typed=False))
-    mixed = cif_text(CUBIC, header, ["Si1 0.1 0.2 0.3", "CA1 0.5 0.5 0.5", "OW 0.7 0.7 0.7"], typed=False)
-    assert len(read(tmp_path, mixed)) == 3
+    mixed = ["Si1 0.1 0.2 0.3", "CA1 0.5 0.5 0.5", "OW 0.7 0.7 0.7"]
+    assert "'CA1' can be the element 'C' or 'Ca'" in refusal(tmp_path, cif_text(CUBIC, header, mixed, typed=False))
+    header += "\n_chemical_formula_sum 'C O Si'"
+    assert len(read(tmp_path, cif_text(CUBIC, header, mixed, typed=False))) == 3
 
 
 def test_capital_symbol_is_refused_in_a_file_with_operations_too(tmp_path):
@@ -433,7 +435,7 @@ def test_hall_symbol_that_cannot_be_read_is_refused_next_to_other_statements(tmp
 
 @pytest.mark.parametrize("labels,formula,fits", [
     (["NA1", "Cl1"], "Cl Na", False), (["NA1", "Cl1"], "Cl N", True), (["CA1", "Si1"], "Ca Si", False),
-    (["CA1", "Si1"], "C Si", True), (["CA1", "Si1"], None, True)])
+    (["CA1", "Si1"], "C Si", True), (["CA1", "Si1"], None, False), (["Na1", "CL1"], None, False)])
 def test_label_only_file_with_a_proper_label_still_has_to_fit_its_formula_sum(tmp_path, labels, formula, fits):
     header = "_symmetry_space_group_name_H-M 'P 1'" + (f"\n_chemical_formula_sum '{formula}'" if formula else "")
     atoms = [f"{label} {0.2 * (i + 1)} 0.3 0.4" for i, label in enumerate(labels)]
@@ -442,7 +444,8 @@ def test_label_only_file_with_a_proper_label_still_has_to_fit_its_formula_sum(tm
         assert len(read(tmp_path, text)) == 2
     else:
         text = refusal(tmp_path, text)
-        assert "can be the element" in text and f"formula sum names {formula}" in text
+        assert "can be the element" in text
+        assert (f"formula sum names {formula}" if formula else "no formula sum that decides") in text
 
 
 ATOM = "O1 O 0.1 0.2 0.3"
@@ -548,6 +551,14 @@ PLACEHOLDER_HEADERS = [
 def test_placeholder_item_is_no_statement(tmp_path, item, header, cell, atom):
     got = read(tmp_path, cif_text(cell, f"{header}\n{item}", [atom]))
     assert sorted_frac(got) == sorted_frac(read(tmp_path, cif_text(cell, header, [atom])))
+
+
+@pytest.mark.parametrize("item", ["_symmetry_space_group_setting \"'?'\"", "_symmetry_space_group_setting '\".\"'",
+                                  "_symmetry_Int_Tables_number \"'.'\""])
+def test_a_placeholder_with_quotes_inside_is_no_statement(tmp_path, item):
+    header = "_symmetry_space_group_name_H-M 'F m -3 m'"
+    got = read(tmp_path, cif_text(CUBIC, f"{header}\n{item}", ["Na1 Na 0 0 0"]))
+    assert sorted_frac(got) == sorted_frac(read(tmp_path, cif_text(CUBIC, header, ["Na1 Na 0 0 0"])))
 
 
 def test_placeholder_in_one_symbol_item_does_not_hide_the_next(tmp_path):
@@ -668,6 +679,12 @@ def test_text_after_a_shift_or_a_change_of_basis_in_a_hall_symbol_is_refused(tmp
 @pytest.mark.parametrize("hall", ["-P 2yn (0 0 1)", "-P 2yn (0 0 1)  ", "-P 2ybc (x-z,y,z)", "-P 2ybc (x-z,y,z) "])
 def test_a_shift_or_a_change_of_basis_at_the_end_of_a_hall_symbol_is_read(hall):
     assert len(cs.hall_operations(hall)) == 4
+
+
+@pytest.mark.parametrize("turns", [1, 10 ** 18, 10 ** 30, -10 ** 18])   # 1.2e19 does not fit in int64
+def test_a_shift_beyond_one_cell_in_a_hall_symbol_counts_modulo_the_cell(turns):
+    small, large = cs.hall_operations("-P 2yn (0 0 1)"), cs.hall_operations(f"-P 2yn (0 0 {12 * turns + 1})")
+    assert sorted(map(str, small)) == sorted(map(str, large))
 
 
 def test_a_symbol_of_many_colons_is_refused_without_a_long_wait(tmp_path):

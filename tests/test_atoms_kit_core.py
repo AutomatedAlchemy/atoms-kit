@@ -578,6 +578,8 @@ def test_seam_distance_none_when_no_pair_is_within_reach():
     # no atoms: not periodic, and the note still says so
     per = core.periodicity(np.zeros((0, 3)), [5.0] * 3, 2.0, 2.5)
     assert per["note"] == "NOT periodic in x y z: the structure has no atoms. LAMMPS: boundary s s s (s = shrink-wrapped)"
+    per = core.periodicity(np.zeros((0, 3)), [5.0] * 3, 2.0, 2.5, breaks=["grains", None, None])
+    assert "the structure has no atoms; the grains do not continue" in per["note"] and "as close as" not in per["note"]
     assert per["pbc"] == [False, False, False]
     # a note from a result with a distance that is None and no search radius (older result.json)
     assert "no atoms" in core.periodicity_note({"pbc": [True] * 3, "periodic": True, "min_seam_distance_A": None})

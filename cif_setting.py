@@ -24,10 +24,10 @@ Standard library, numpy and ASE only. The same file is used in a second kit.
    When the file states `_cell_formula_units_Z` and a formula sum, the atom count per element
    has to agree with them.
 3. An element symbol written in capitals (`SI`), which ASE reads as its first letter (S),
-   is refused. A label that is only an atom name (`OW`, `CA1` next to `Si1`) is not,
-   unless a formula sum names other elements than the labels read as. A file with
-   only labels that can mean two elements (`HO1`: H or Ho) is read when its formula sum names the
-   elements that ASE reads, else refused.
+   is refused. In a file with only labels, a label that can mean two elements (`HO1`: H or Ho,
+   `CL1`: C or Cl) is read when the formula sum names the elements that ASE reads, else the file
+   is refused, also when another label is written properly (`Na1`). A label that can mean one
+   element only (`OW`) is read.
 """
 from __future__ import annotations
 
@@ -372,7 +372,7 @@ def hall_operations(text: str) -> frozenset:
     basis = None
     match = re.search(r"\(\s*(-?\d+)\s+(-?\d+)\s+(-?\d+)\s*\)", s)
     if match:
-        shift = np.array([int(g) for g in match.groups()])
+        shift = np.array([int(g) % 12 for g in match.groups()])
     else:
         match = next((m for m in re.finditer(r"\(([^()]*)\)", s) if re.search("[xyz]", m.group(1))), None)
         if match:
@@ -517,7 +517,8 @@ def _without_placeholders(block):
     a setting item that holds one, which ASE cannot read, and a symbol item that is empty, which ASE cannot read either. An item with a real list stays."""
     from ase.io.cif import CIFBlock
     drop = {tag for tag in SITESYM_TAGS if tag in block and not _is_list(block[tag])}
-    drop |= {tag for tag in (SETTING_TAG,) + NUMBER_TAGS if tag in block and _text(block[tag]) in PLACEHOLDERS}
+    drop |= {tag for tag in (SETTING_TAG,) + NUMBER_TAGS if tag in block
+             and _text(block[tag]).strip("'\"") in PLACEHOLDERS}
     drop |= {tag for tag in SYMBOL_TAGS if tag in block and not _text(block[tag]).strip("'\"")}
     if not drop:
         return block
@@ -835,11 +836,6 @@ def _check_elements(block) -> None:
         match = re.search(r"[A-Z][a-z]?", label) if isinstance(label, str) else None
         runs.append((label, match.group(0), re.match(r"[A-Za-z]*", label[match.start():]).group(0))
                     if match else None)
-    if lenient and any(r and len(r[2]) > 1 and r[2][1].islower() and r[2][:2] in atomic_numbers
-                       for r in runs):
-        formula = _formula_counts(block.get("_chemical_formula_sum"))
-        if not formula or set(formula) == {("H" if r[1] == "D" else r[1]) for r in runs if r}:
-            return
     for item in runs:
         if not item:
             continue

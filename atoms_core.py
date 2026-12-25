@@ -1071,7 +1071,7 @@ def periodicity_note(per: dict) -> str:
     small = per.get("distance_too_small") or {
         a: seam.get(a) is not None and seam[a] < limit for a in AXIS_NAMES}
     close = [a for a in AXIS_NAMES if a in no and (a not in breaks or small.get(a))]
-    if dist_text == "no atoms" and not breaks:
+    if dist_text == "no atoms":
         why = "the structure has no atoms"
     elif close or not breaks:
         why = (f"across the faces atoms are as close as {dist_text} "
