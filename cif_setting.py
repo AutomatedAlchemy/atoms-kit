@@ -10,11 +10,14 @@ Standard library, numpy and ASE only. This file is the same in atoms-kit and mli
    or a symbol that names a cell choice. ASE takes the number before the symbol and the
    first setting of it, which is the wrong origin for 24 space groups and the wrong axes for
    the rhombohedral ones. When the file does not say which setting applies and the group has
-   more than one, or when the symbol names an axis setting that ASE would replace by the
-   standard one, the file is refused with `CifRefused`. When the file states `_cell_formula_units_Z`
+   more than one, when the symbol names an axis setting that ASE would replace by the
+   standard one, or when the cell of a monoclinic group has another unique axis than b, the
+   file is refused with `CifRefused`. An operation item that holds only '?' or '.' is no list. When the file states `_cell_formula_units_Z`
    and a formula sum, the atom count per element has to agree with them.
 3. An element symbol written in capitals (`SI`), which ASE reads as its first letter (S),
-   is refused. A label that is only an atom name (`OW`, `CA1` next to `Si1`) is not.
+   is refused. A label that is only an atom name (`OW`, `CA1` next to `Si1`) is not. A file with
+   only labels that can mean two elements (`HO1`: H or Ho) is read when its formula sum names the
+   elements that ASE reads, else refused.
 """
 from __future__ import annotations
 
@@ -31,7 +34,7 @@ MONO_NO_CELL_CHOICE = frozenset({3, 4, 6, 10, 11})     # primitive cells: b1, b2
 MAX_Z_ELEMENT = 94                                     # heavier elements are not read as a caps symbol
 ASE_NUMBER_TAGS = ("_space_group.it_number", "_space_group_it_number", "_symmetry_int_tables_number")
 SYMBOL_TAGS = ("_space_group_name_h-m_alt", "_symmetry_space_group_name_h-m", "_space_group.name_h-m_alt",
-               "_space_group.name_h-m_full")
+               "_space_group.name_h-m_full", "_space_group_name_h-m_full")
 HALL_TAGS = ("_space_group.name_hall", "_space_group_name_hall", "_symmetry_space_group_name_hall")
 CODE_TAGS = ("_space_group.it_coordinate_system_code", "_space_group_it_coordinate_system_code",
              "_symmetry_it_coordinate_system_code")
@@ -324,7 +327,18 @@ def _number_of(block):
 
 
 def _has_operations(block) -> bool:
-    return bool(_first(block, SITESYM_TAGS))
+    """True when the block lists symmetry operations. The values '?' and '.' are no list."""
+    value = _first(block, SITESYM_TAGS)
+    values = value if isinstance(value, (list, tuple)) else [value]
+    return any(isinstance(v, str) and v.strip() not in ("", "?", ".") for v in values)
+
+
+def _without_placeholder(block):
+    """The block without an operation item that holds only '?' or '.', which ASE reads as a list."""
+    from ase.io.cif import CIFBlock
+    if not any(tag in block for tag in SITESYM_TAGS):
+        return block
+    return CIFBlock(block.name, {k: v for k, v in block._tags.items() if k not in SITESYM_TAGS})
 
 
 def _cell_axes(block):
@@ -401,6 +415,20 @@ def _statements(block, no, symbol):
     return out
 
 
+def _check_unique_axis(block, no: int, standard: str) -> None:
+    """Raises CifRefused when the cell of a monoclinic group is not one of unique axis b."""
+    try:
+        alpha, gamma = float(block.get_cellpar()[3]), float(block.get_cellpar()[5])
+    except (TypeError, ValueError, IndexError):
+        return
+    off = [name for name, value in (("alpha", alpha), ("gamma", gamma)) if abs(value - 90) > 0.1]
+    if off:
+        raise CifRefused(f"the space group {standard} ({no}) is read with the unique axis b, but the cell has "
+                         f"{' and '.join(off)} different from 90 degrees, which is another unique axis; "
+                         f"give the structure with the unique axis b (beta is the angle that differs "
+                         f"from 90) or {LISTING}")
+
+
 def _setting_of(block, no: int, symbol):
     """The ASE setting of group `no` that the file states. Raises CifRefused."""
     kind = _kind(no)
@@ -412,6 +440,8 @@ def _setting_of(block, no: int, symbol):
                 f"{source} names a setting of space group {no} ({standard}) that this reader does not use "
                 f"({value}), and it would read the standard setting instead; give the structure in the "
                 f"standard setting or {LISTING}")
+    if kind == "mono":
+        _check_unique_axis(block, no, standard)
     settings = sorted({value for _, (_, value) in found})
     if len(settings) > 1:
         raise CifRefused(f"the file states two different settings of space group {no} ({standard}) "
@@ -442,6 +472,7 @@ def _fixed_block(block):
     from ase.io.cif import CIFBlock
     if _has_operations(block):
         return block
+    block = _without_placeholder(block)
     no = _number_of(block)
     symbol = _first(block, SYMBOL_TAGS)
     symbol = _text(symbol) if symbol is not None else None
@@ -487,7 +518,11 @@ def _formula_counts(text):
     counts = {}
     for element, number in re.findall(r"([A-Z][a-z]?)\s*(\d*\.?\d*)", text):
         counts[element] = counts.get(element, 0.0) + (float(number) if number else 1.0)
-    return {("H" if k == "D" else k): v for k, v in counts.items()}
+    merged = {}
+    for k, v in counts.items():
+        k = "H" if k == "D" else k
+        merged[k] = merged.get(k, 0.0) + v
+    return merged
 
 
 def _check_formula(block, atoms) -> None:
@@ -513,7 +548,8 @@ def _check_formula(block, atoms) -> None:
 
 
 def _check_elements(block) -> None:
-    """Raises CifRefused for an element symbol in capitals that ASE reads as its first letter."""
+    """Raises CifRefused for an element symbol in capitals that ASE reads as its first letter.
+    A file with only atom labels can mean either; its formula sum decides when it has one."""
     from ase.data import atomic_numbers
     if "_atom_site_type_symbol" in block:
         column, what, lenient = block["_atom_site_type_symbol"], "type symbol", False
@@ -537,8 +573,17 @@ def _check_elements(block) -> None:
         if len(run) > 1 and run[1].isupper():
             wanted = run[0] + run[1].lower()
             if wanted in atomic_numbers and atomic_numbers[wanted] <= MAX_Z_ELEMENT:
-                raise CifRefused(f"the {what} '{label}' would be read as '{read}', not '{wanted}'; write element "
-                                 f"symbols with a capital first letter and a small second letter ('{wanted}')")
+                if not lenient:
+                    raise CifRefused(f"the {what} '{label}' would be read as '{read}', not '{wanted}'; write element "
+                                     f"symbols with a capital first letter and a small second letter ('{wanted}')")
+                formula = _formula_counts(block.get("_chemical_formula_sum"))
+                read_set = {("H" if r[1] == "D" else r[1]) for r in runs if r}
+                if formula and set(formula) == read_set:
+                    return
+                decided = (f"the formula sum names {' '.join(sorted(formula))}, but the labels read as "
+                           f"{' '.join(sorted(read_set))}" if formula else "the file has no formula sum that decides")
+                raise CifRefused(f"the atom label '{label}' can be the element '{read}' or '{wanted}', and {decided}; "
+                                 f"add _atom_site_type_symbol with the element symbols (for example 'Si', 'O')")
 
 
 # ── reading ─────────────────────────────────────────────────────────────────

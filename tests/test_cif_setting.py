@@ -252,3 +252,61 @@ def test_kit_cif_files_read_like_ase(tmp_path):
         expected, got = ase_read_cif(str(path), index=-1), cs.read_cif(str(path))
         assert got.get_chemical_symbols() == expected.get_chemical_symbols()
         assert np.array_equal(got.positions, expected.positions)
+
+
+@pytest.mark.parametrize("labels,symbols,formula", [
+    (["C1", "O1", "HO1"], ["C", "O", "H"], "C H O"), (["C1", "HF1"], ["C", "H"], "C H"),
+    (["C1", "CO2"], ["C", "C"], "C"), (["P1", "OS1"], ["P", "O"], "O P")])
+def test_label_only_file_with_a_formula_sum_that_fits_the_labels_is_read(tmp_path, labels, symbols, formula):
+    header = f"_symmetry_space_group_name_H-M 'P 1'\n_chemical_formula_sum '{formula}'"
+    atoms = [f"{label} {0.1 * (i + 1)} 0.2 0.3" for i, label in enumerate(labels)]
+    assert read(tmp_path, cif_text(CUBIC, header, atoms, typed=False)).get_chemical_symbols() == symbols
+
+
+def test_label_only_file_names_both_readings_when_nothing_decides(tmp_path):
+    header = "_symmetry_space_group_name_H-M 'P 1'"
+    text = refusal(tmp_path, cif_text(CUBIC, header, ["C1 0.1 0.2 0.3", "HO1 0.5 0.5 0.5"], typed=False))
+    assert "'H' or 'Ho'" in text and "_atom_site_type_symbol" in text and "write element" not in text
+    # a formula sum that names the other element does not decide for the labels
+    header += "\n_chemical_formula_sum 'C Ho'"
+    assert "formula sum names C Ho" in refusal(tmp_path, cif_text(CUBIC, header, ["C1 0.1 0.2 0.3", "HO1 0.5 0.5 0.5"],
+                                                                 typed=False))
+
+
+def test_label_only_file_with_operations_and_a_fitting_formula_is_read(tmp_path):
+    header = "_symmetry_space_group_name_H-M 'P 1'\n_chemical_formula_sum 'C H O'"
+    atoms = ["C1 0.1 0.2 0.3", "O1 0.5 0.5 0.5", "HO1 0.7 0.7 0.7"]
+    assert len(read(tmp_path, cif_text(CUBIC, header, atoms, typed=False, ops=["x,y,z"]))) == 3
+
+
+def test_deuterium_and_hydrogen_in_a_formula_sum_add_up(tmp_path):
+    header = "_symmetry_space_group_name_H-M 'P 1'\n_cell_formula_units_Z 1\n_chemical_formula_sum 'D H O'"
+    atoms = ["O1 O 0 0 0", "H1 H 0.2 0.2 0.2", "D1 D 0.4 0.4 0.4"]
+    assert read(tmp_path, cif_text(CUBIC, header, atoms)).get_chemical_symbols() == ["O", "H", "H"]
+    assert "H 2" in refusal(tmp_path, cif_text(CUBIC, header, atoms[:2] + ["H2 H 0.6 0.6 0.6"] + atoms[2:]))
+
+
+@pytest.mark.parametrize("header", [
+    "_symmetry_space_group_name_H-M 'P 21/c'", "_symmetry_space_group_name_H-M 'P 1 21/c 1'\n_space_group_IT_number 14",
+    "_space_group_IT_number 14", "_symmetry_space_group_name_H-M 'C 2/c'"])
+@pytest.mark.parametrize("cell", [(6.0, 7.0, 8.0, 90, 90, 99.2), (6.0, 7.0, 8.0, 99.2, 90, 90)])
+def test_monoclinic_cell_of_another_unique_axis_is_refused(tmp_path, header, cell):
+    text = refusal(tmp_path, cif_text(cell, header, ["O1 O 0.1 0.2 0.3"]))
+    assert "unique axis b" in text and "symmetry operations" in text
+    # the same file with its operations listed is read as before
+    listed = cif_text(cell, "_space_group_IT_number 14", ["O1 O 0.1 0.2 0.3"], ops=op_strings(14, 1))
+    assert len(read(tmp_path, listed)) == 4
+
+
+@pytest.mark.parametrize("item", ["_symmetry_equiv_pos_as_xyz ?", "_space_group_symop_operation_xyz .",
+                                  "loop_\n_symmetry_equiv_pos_as_xyz\n?"])
+def test_placeholder_instead_of_operations_is_no_list(tmp_path, item):
+    atoms = ["Na1 Na 0 0 0", "Cl1 Cl 0.5 0.5 0.5"]
+    assert len(read(tmp_path, cif_text(CUBIC, f"_symmetry_Int_Tables_number 225\n{item}", atoms))) == 8
+    assert len(read(tmp_path, cif_text(CUBIC, f"_symmetry_space_group_name_H-M 'F m -3 m'\n{item}", atoms))) == 8
+    assert "two origin choices" in refusal(tmp_path, cif_text(CUBIC, f"_symmetry_Int_Tables_number 227\n{item}", [SI]))
+
+
+def test_full_symbol_tag_is_read(tmp_path):
+    header = "_space_group_name_H-M_full 'F d -3 m :2'"
+    assert len(read(tmp_path, cif_text(CUBIC, header, [SI]))) == 8
