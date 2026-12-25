@@ -569,3 +569,39 @@ def test_file_with_a_symmetry_item_that_says_no_group_is_refused(tmp_path, item,
 
 def test_file_without_any_symmetry_item_is_still_read_as_p1(tmp_path):
     assert len(read(tmp_path, cif_text(MONO, "_symmetry_cell_setting monoclinic", [ATOM]))) == 1
+
+
+def _seconds(func, *args):
+    import time
+    start = time.perf_counter()
+    try:
+        out = func(*args)
+    except ValueError:
+        out = "refused"
+    return out, time.perf_counter() - start
+
+
+@pytest.mark.parametrize("tail", ["(H2 O)", ",", "+", "2+", "x", "("])
+def test_formula_sum_with_a_tail_that_does_not_match_is_not_slow(tail):
+    for head in ("C10 " * 16, "C10" * 16, "C" + " " * 2000 + "H" + " " * 2000, "Cl1.5 H22 " * 8):
+        out, seconds = _seconds(cs._formula_counts, head + tail)
+        assert out is None
+        assert seconds < 2
+
+
+def test_formula_sum_is_read_as_before():
+    assert cs._formula_counts("C12 H22 O11") == {"C": 12.0, "H": 22.0, "O": 11.0}
+    assert cs._formula_counts(" Ca0.5 Cl1.5 ") == {"Ca": 0.5, "Cl": 1.5}
+    assert cs._formula_counts("C12H22O11") == {"C": 12.0, "H": 22.0, "O": 11.0}
+    assert cs._formula_counts("D2 O H2") == {"H": 4.0, "O": 1.0}
+    assert cs._formula_counts("C12 H22 O11 (H2 O)") is None
+    assert cs._formula_counts("C 1 2") is None
+    assert cs._formula_counts("") is None and cs._formula_counts(None) is None
+
+
+def test_no_other_pattern_is_slow_on_long_hostile_text():
+    hostile = ["(" * 3000, "(" + "x" * 5000, "(" + "xy " * 3000, ": " * 3000, "a:" * 3000 + " b", "R " + "R " * 3000 + "x",
+               "-P " + "2yn " * 3000, "-P 2yn (" + "x," * 3000, "-P 2yn (" + " 1" * 3000, "P " + "1" * 5000 + "/" * 5000]
+    for text in hostile:
+        for func in (cs._split_symbol, cs._mono_axis, cs.hall_operations):
+            assert _seconds(func, text)[1] < 2, (func.__name__, text[:20])

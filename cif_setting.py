@@ -748,13 +748,24 @@ def _fixed_block(block):
 
 # ── formula and elements ────────────────────────────────────────────────────
 
+_FORMULA_TERM = re.compile(r"\s*([A-Z][a-z]?)\s*(\d+(?:\.\d*)?|\.\d+)?")
+
+
 def _formula_counts(text):
-    """{element: count} of a formula sum, or None when it cannot be read."""
-    if not isinstance(text, str) or not re.fullmatch(r"\s*(?:[A-Z][a-z]?\s*\d*\.?\d*\s*)+", text):
+    """{element: count} of a formula sum, or None when it cannot be read. The text is read term by term from
+    the left, so a tail that does not fit is found in one pass."""
+    if not isinstance(text, str):
         return None
-    counts = {}
-    for element, number in re.findall(r"([A-Z][a-z]?)\s*(\d*\.?\d*)", text):
+    counts, pos = {}, 0
+    while True:
+        match = _FORMULA_TERM.match(text, pos)
+        if not match:
+            break
+        element, number = match.groups()
         counts[element] = counts.get(element, 0.0) + (float(number) if number else 1.0)
+        pos = match.end()
+    if not counts or text[pos:].strip():
+        return None
     merged = {}
     for k, v in counts.items():
         k = "H" if k == "D" else k
