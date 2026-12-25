@@ -789,6 +789,13 @@ def test_file_without_a_structure_block_is_refused_with_a_sentence(tmp_path):
             assert "no data block with a structure" in message
 
 
+def test_an_atom_site_without_a_loop_is_refused_with_a_sentence(tmp_path):
+    good = cif_text(CUBIC, "_symmetry_space_group_name_H-M 'P 1'", ["Au1 Au 0 0 0"])
+    items = zip(("label", "type_symbol", "fract_x", "fract_y", "fract_z"), ("Au1", "Au", "0.0", "0.0", "0.0"))
+    single = good.split("loop_")[0] + "".join(f"_atom_site_{name} {value}\n" for name, value in items)
+    assert "write the atom sites as a loop_" in refusal(tmp_path, single)
+
+
 def refusal_kw(tmp_path, text, **kw):
     with pytest.raises(cs.CifRefused) as info:
         read(tmp_path, text, **kw)

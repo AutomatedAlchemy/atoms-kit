@@ -890,6 +890,11 @@ def read_cif(path, index=-1, **kwargs):
     images = []
     with open(path, "rb") as handle:
         for block in parse_cif(handle):
+            single = next((t for t in ("_atom_site_fract_x", "_atom_site_cartn_x") if t in block
+                           and not isinstance(block[t], list)), None)
+            if single:
+                raise CifRefused(f"the atom site is written as single items ({single} and so on); write the atom "
+                                 f"sites as a loop_, also a single one")
             if not block.has_structure() or len(block.get_symbols()) == 0:
                 continue                    # no atom site, or a loop header without rows
             _check_cell(block)
