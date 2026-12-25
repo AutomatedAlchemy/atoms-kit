@@ -77,7 +77,7 @@ def main():
     simrun.write_text("structure.extxyz",
                       core.extxyz_text(built["pos"], built["species_names"], built["species"],
                                        built["grain_id"], built["layer"], desc["box_A"],
-                                       pbc=per["pbc"]))
+                                       pbc=per["pbc"], pbc_tested=True))
     if p.get("lmp", True):
         simrun.write_text("structure.lmp",
                           core.lmp_text(built["pos"], built["species_names"], built["species"],

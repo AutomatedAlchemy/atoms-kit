@@ -1331,12 +1331,20 @@ def evaluate(pos, gid, desc: dict, n_requested: int, species=None) -> dict:
 
 # ── files ──────────────────────────────────────────────────────────────────
 
-def extxyz_text(pos, species_names, sp, gid, layer, box, pbc=(False, False, False)) -> str:
-    """Extended XYZ: cell = box, pbc per axis (default false), species, pos, grain_id, layer."""
+PBC_TESTED_KEY = "atoms_kit_pbc_tested"
+
+
+def extxyz_text(pos, species_names, sp, gid, layer, box, pbc=(False, False, False),
+                pbc_tested=False) -> str:
+    """Extended XYZ: cell = box, pbc per axis (default false), species, pos, grain_id, layer.
+    pbc_tested=True adds the key atoms_kit_pbc_tested=T to the comment line: the pbc flags
+    are the result of `periodicity`. Without it they are only a default (older versions wrote
+    F F F into every file) and a reader must not take an F for a verdict."""
     Lx, Ly, Lz = (float(v) for v in box)
     flags = " ".join("T" if p else "F" for p in pbc)
+    mark = f" {PBC_TESTED_KEY}=T" if pbc_tested else ""
     head = (f'{len(pos)}\nLattice="{Lx:.7f} 0.0 0.0 0.0 {Ly:.7f} 0.0 0.0 0.0 {Lz:.7f}" '
-            f'Properties=species:S:1:pos:R:3:grain_id:I:1:layer:I:1 pbc="{flags}"\n')
+            f'Properties=species:S:1:pos:R:3:grain_id:I:1:layer:I:1 pbc="{flags}"{mark}\n')
     names = np.asarray(species_names, dtype=object)[sp]
     lines = ["%s %.7f %.7f %.7f %d %d" % row for row in
              zip(names, pos[:, 0], pos[:, 1], pos[:, 2], gid.tolist(), layer.tolist())]
@@ -1405,6 +1413,7 @@ def read_extxyz(path) -> dict:
     if "Lattice" in kv:
         out["cell"] = np.array(shlex.split(kv["Lattice"]), dtype=float).reshape(3, 3)
     out["pbc"] = kv.get("pbc", "F F F")
+    out["pbc_tested"] = kv.get(PBC_TESTED_KEY) in ("T", "True", "true", "1")
     return out
 
 

@@ -51,7 +51,8 @@ def read_any(path: str) -> dict:
                 box = None
             return {"pos": d["pos"], "species": d["species"], "box": box,
                     "grain_id": d.get("grain_id"), "layer": d.get("layer"),
-                    "pbc": [t == "T" for t in d["pbc"].split()] if fmt == "extxyz" else None}
+                    "pbc": [t == "T" for t in d["pbc"].split()] if fmt == "extxyz" else None,
+                    "pbc_tested": bool(d.get("pbc_tested")) if fmt == "extxyz" else False}
         except (KeyError, ValueError, IndexError):
             pass
     if fmt == "lmp":
@@ -121,9 +122,11 @@ def cmd_convert(src: str, dst: str) -> dict:
     fmt = fmt_of(dst)
     kept = []
     pbc = d.get("pbc") if d.get("pbc") and len(d["pbc"]) == 3 else (False, False, False)
+    pbc_tested = bool(d.get("pbc_tested"))
     warning = None
     if box is None and fmt in ("extxyz", "lmp"):
         pbc = (False, False, False)             # a box made up here is not periodic
+        pbc_tested = False
         if len(pos):
             if pos.min() < -1e-6:
                 raise ValueError(f"{src} has no orthogonal box and negative coordinates; "
@@ -137,11 +140,12 @@ def cmd_convert(src: str, dst: str) -> dict:
         if gid is not None:
             gid = np.asarray(gid, dtype=np.int64)
             layer = np.asarray(layer, dtype=np.int64) if layer is not None else np.zeros(len(pos), np.int64)
-            text = core.extxyz_text(pos, names, sp, gid, layer, box, pbc=pbc)
+            text = core.extxyz_text(pos, names, sp, gid, layer, box, pbc=pbc, pbc_tested=pbc_tested)
             kept = ["grain_id", "layer"]
         else:
             text = core.extxyz_text(pos, names, sp, np.full(len(pos), -1, np.int64),
-                                    np.full(len(pos), -1, np.int64), box, pbc=pbc)
+                                    np.full(len(pos), -1, np.int64), box, pbc=pbc,
+                                    pbc_tested=pbc_tested)
             kept = []
         _write(dst, text)
     elif fmt == "xyz":
@@ -167,7 +171,9 @@ def cmd_convert(src: str, dst: str) -> dict:
             # convert writes grain_id -1 for a foreign file, so only real grain ids count as a kit build;
             # a foreign file can have a grain_id column of text
             kit_build = gid is not None and np.issubdtype(gid.dtype, np.integer) and bool(np.any(gid >= 0))
-            warning = _seam_warning(src, fmt, pos, box, pbc=d.get("pbc"), from_atoms_kit=kit_build)
+            # the F flags are the builder's verdict only when the file says the builder tested them
+            warning = _seam_warning(src, fmt, pos, box, pbc=d.get("pbc"),
+                                    from_atoms_kit=kit_build and pbc_tested)
     out = {"src": src, "dst": dst, "format": fmt, "n_atoms": len(pos), "kept": kept}
     if warning:
         out["warning"] = warning

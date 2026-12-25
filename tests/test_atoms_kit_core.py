@@ -760,6 +760,15 @@ def test_extxyz_pbc_flags_and_lmp_comment(tmp_path):
     assert core.read_extxyz(f)["pbc"] == "T F T"
     f.write_text(core.extxyz_text(pos, ["Au"], sp, ids, ids, [5.0, 5.0, 5.0]), encoding="utf-8")
     assert not any(read(str(f)).pbc)
+    assert core.read_extxyz(f)["pbc_tested"] is False and "atoms_kit_pbc_tested" not in f.read_text()
+    # the marker says the flags are the result of the periodicity test; ASE and the kit's reader still read the file
+    f.write_text(core.extxyz_text(pos, ["Au"], sp, ids, ids, [5.0, 5.0, 5.0], pbc=[True, False, True],
+                                  pbc_tested=True), encoding="utf-8")
+    assert f.read_text().splitlines()[1].endswith('pbc="T F T" atoms_kit_pbc_tested=T')
+    assert read(str(f)).pbc.tolist() == [True, False, True] and len(read(str(f))) == len(pos)
+    assert read(str(f)).info["atoms_kit_pbc_tested"] is True
+    back = core.read_extxyz(f)
+    assert back["pbc"] == "T F T" and back["pbc_tested"] is True and back["pos"].shape == (len(pos), 3)
     # the longest note (three axes, two-digit distances) leaves the comment line of the data
     # file well below the 256 characters LAMMPS reads from its first line
     per = core.periodicity(pos, [5.0, 5.0, 4.0], 1.75, 2.5)

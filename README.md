@@ -87,11 +87,13 @@ all four hold:
 For a structure that is not periodic, the build prints one line with the distance and the
 LAMMPS setting to use, for example `boundary s s s` (non-periodic, shrink-wrapped). The same
 line is the comment line of `structure.lmp`, and `structure.extxyz` carries the matching
-`pbc` flags.
+`pbc` flags and the comment key `atoms_kit_pbc_tested=T` (the flags are then a result, not a default).
 
 `convert` to CIF or POSCAR prints a warning with the smallest distance when atoms across the
 box faces are closer than 0.95 times the closest pair inside the box. It also warns when the
-source is a structure of this kit (an extxyz with a `grain_id` column) with a `pbc` flag F.
+source is a structure of this kit (an extxyz with a `grain_id` column and the comment key
+`atoms_kit_pbc_tested=T`) with a `pbc` flag F. Files from older versions have no such key (they
+have `pbc="F F F"` even for a periodic block), so for them only the distance test warns.
 The file is still written, but both formats describe a periodic cell.
 
 ### With other kits

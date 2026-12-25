@@ -51,7 +51,7 @@ The command list is the skill text: `main.py --print-skill`.
 - Lattice cell rows a1, a2, a3 in lower-triangular form (a1 along x). Crystal position
   `(n + b) @ cell`; lab position `R(q) @ that + origin_A`.
 - Outputs per run (roles): `structure_extxyz` (species, pos, grain_id, layer; cell = box,
-  pbc per axis from `periodicity`), `structure_lmp` (atom_style atomic, id = extxyz index + 1, types alphabetical,
+  pbc per axis from `periodicity`, plus the comment key `atoms_kit_pbc_tested=T`), `structure_lmp` (atom_style atomic, id = extxyz index + 1, types alphabetical,
   Masses; comment line = the periodicity note), `grains_json` (version 1, plus `origin_A` per grain, enough to rebuild),
   `truth_json` (phases also carry `cell_A`, `basis_frac`, `species` and
   `crystal_frame: a1_along_x_a2_in_xy`). `--no-lmp` drops `structure.lmp`.
@@ -134,7 +134,9 @@ The command list is the skill text: `main.py --print-skill`.
   `convert` to CIF or POSCAR
   warns when the smallest distance of the wrapped, periodic structure is below 0.95 times
   the closest pair inside the box, or when the source is an atoms-kit extxyz (grain_id
-  column) with a pbc F flag. Not a check: it does not change the exit code.
+  column and the comment key `atoms_kit_pbc_tested=T`, which `extxyz_text(pbc_tested=True)` writes
+  from the worker) with a pbc F flag. Older files had `pbc="F F F"` untested, so without the key
+  only the distance test warns. Not a check: it does not change the exit code.
 - `convert` keeps grain_id and layer only in extxyz. Non-orthogonal cells go to CIF and
   POSCAR only.
 - Out of scope: twin, bend, strain, stack, crop, from-truth, relaxation, remote hosts.

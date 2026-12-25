@@ -644,6 +644,33 @@ def test_convert_warns_for_a_polycrystal_and_keeps_working(shared, env):
     assert 'pbc="F F F"' in Path("prim_out.extxyz").read_text().splitlines()[1]
 
 
+def test_convert_of_a_file_from_an_older_run_trusts_no_pbc_flag(shared, env):
+    # older versions wrote pbc="F F F" into every extxyz, also for a periodic block: without the
+    # marker only the distance test speaks
+    tool = lib.load("tool", "atoms_tool.py")
+    good = Path(str(run_dir(get(shared, "bulk4")) / "structure.extxyz"))
+    new = good.read_text()
+    assert " atoms_kit_pbc_tested=T" in new.splitlines()[1]
+    old = Path("old_run.extxyz")
+    old.write_text(new.replace(' atoms_kit_pbc_tested=T', '').replace('pbc="T T T"', 'pbc="F F F"'), encoding="utf-8")
+    for name in ("old.cif", "old.vasp"):
+        assert "warning" not in tool.cmd_convert(str(old), name), name
+    # the same flags with the marker are the builder's verdict
+    marked = Path("old_marked.extxyz")
+    marked.write_text(new.replace('pbc="T T T"', 'pbc="F F F"'), encoding="utf-8")
+    assert "marked not periodic in x y z" in tool.cmd_convert(str(marked), "marked.cif")["warning"]
+    # an old polycrystal file: the distance test still warns, without the word "marked"
+    poly = Path(str(run_dir(get(shared, "voronoi3d")) / "structure.extxyz")).read_text()
+    Path("old_poly.extxyz").write_text(poly.replace(' atoms_kit_pbc_tested=T', ''), encoding="utf-8")
+    text = tool.cmd_convert("old_poly.extxyz", "old_poly.cif")["warning"]
+    assert "is not periodic: with periodic images" in text and "marked" not in text
+    # the marker survives an extxyz to extxyz conversion, and a made-up box drops it
+    tool.cmd_convert(str(marked), "marked_again.extxyz")
+    assert " atoms_kit_pbc_tested=T" in Path("marked_again.extxyz").read_text().splitlines()[1]
+    tool.cmd_convert(str(old), "old_again.extxyz")
+    assert "atoms_kit_pbc_tested" not in Path("old_again.extxyz").read_text()
+
+
 def test_convert_does_not_take_a_converted_foreign_file_for_a_kit_build(env):
     from ase.build import bulk
     from ase.io import write
