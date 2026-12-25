@@ -811,3 +811,32 @@ def test_conftest_starts_builds_only_for_tests_that_use_shared():
     assert conf.first_shared_item([a]) is None
     assert conf.first_shared_item([]) is None
     assert conf.first_shared_item([a, b]) is b
+
+
+def test_convert_warning_of_a_flag_only_does_not_call_an_inside_pair_a_distance_across_the_faces(env):
+    # a methane-like molecule in a big box with the builder's F flag: the closest pair is the C-H bond
+    # inside the box, and no pair across the faces is that close
+    core = lib.load("core", "atoms_core.py")
+    tool = lib.load("tool", "atoms_tool.py")
+    pos = np.array([[10, 10, 10], [11.09, 10, 10], [9.6, 11.0, 10], [9.6, 9.5, 11.0], [9.6, 9.5, 9.0]], dtype=float)
+    box = np.array([40.0, 48.0, 48.0])
+    Path("mol.extxyz").write_text(core.extxyz_text(
+        pos, ["C", "H"], np.array([0, 1, 1, 1, 1]), np.zeros(5, dtype=int), np.zeros(5, dtype=int), box,
+        pbc=(False, True, True), pbc_tested=True), encoding="utf-8")
+    text = tool.cmd_convert("mol.extxyz", "mol.cif")["warning"]
+    assert "marked not periodic in x (pbc flag F)" in text
+    assert "(across the box faces)" not in text and "as close as" not in text
+    assert "no pair across the box faces is closer than" in text and f"inside the box is {core.min_distance(pos):.2f} A" in text
+
+
+def test_convert_warns_about_the_flag_of_a_one_atom_file(env):
+    core = lib.load("core", "atoms_core.py")
+    tool = lib.load("tool", "atoms_tool.py")
+    one = lambda tested: core.extxyz_text(  # noqa: E731
+        np.zeros((1, 3)), ["Au"], np.array([0]), np.zeros(1, dtype=int), np.zeros(1, dtype=int),
+        np.array([5.0, 5.0, 5.0]), pbc=(False, False, False), pbc_tested=tested)
+    Path("one.extxyz").write_text(one(True), encoding="utf-8")
+    text = tool.cmd_convert("one.extxyz", "one.cif")["warning"]
+    assert "marked not periodic in x y z (pbc flag F)" in text and "periodic in all three directions" in text
+    Path("one_old.extxyz").write_text(one(False), encoding="utf-8")
+    assert "warning" not in tool.cmd_convert("one_old.extxyz", "one_old.cif")
