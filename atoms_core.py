@@ -671,6 +671,19 @@ def make_description(p: dict) -> dict:
 
 # ── building ───────────────────────────────────────────────────────────────
 
+def region_keep(box, z0, z1, seeds, k, three_d):
+    """The predicate of fill_region for grain k of a layer: inside the box and the layer
+    (half-open) and, with several seeds, nearest to seed k."""
+    def keep(p):
+        m = (in_halfopen(p[:, 0], 0.0, box[0]) & in_halfopen(p[:, 1], 0.0, box[1])
+             & in_halfopen(p[:, 2], z0, z1))
+        if len(seeds) > 1:
+            pts = p if three_d else p[:, :2]
+            m &= nearest_seed(pts, seeds) == k
+        return m
+    return keep
+
+
 def build(desc: dict, log=None) -> dict:
     """Atoms of a description. Returns pos (N, 3), species (list per atom as an index into
     species_names), grain_id, layer, removed (count of atoms the boundary cut removed),
@@ -702,14 +715,7 @@ def build(desc: dict, log=None) -> dict:
                 blo = np.array([b2lo[0], b2lo[1], z0])
                 bhi = np.array([b2hi[0], b2hi[1], z1])
 
-            def keep(p, k=k, seeds=seeds, z0=z0, z1=z1):
-                m = (in_halfopen(p[:, 0], 0.0, box[0]) & in_halfopen(p[:, 1], 0.0, box[1])
-                     & in_halfopen(p[:, 2], z0, z1))
-                if len(seeds) > 1:
-                    pts = p if three_d else p[:, :2]
-                    m &= nearest_seed(pts, seeds) == k
-                return m
-
+            keep = region_keep(box, z0, z1, seeds, k, three_d)
             pos, bi = fill_region(cell, basis, R, g["origin_A"], blo, bhi, keep)
             all_pos.append(pos)
             all_sp.append(sp_index[bi])
@@ -869,13 +875,94 @@ def grain_layout_continues(desc: dict) -> list:
     return [False, False, False]
 
 
-def crystal_continuity(desc: dict) -> list:
+def missing_atoms_at_faces(desc: dict, pos, grain_id, species, axes) -> dict:
+    """Per axis of `axes` (0, 1, 2): how many atoms the structure lacks at the box faces, as a
+    periodic box would need them. For each grain, the ideal lattice sites just outside a face
+    (within one d_nn) are moved by the box edge to the other face. Each of them needs an atom of
+    the same grain and species within 0.05 d_nn there, or, in a structure of several grains, an
+    atom of another grain within min_dist + 0.05 d_nn (the atom was removed at a grain
+    boundary). Sites within 0.05 d_nn of a box edge on the other axes are left out: the crystal
+    can end there by a hair. Returns {axis: number of sites without an atom}."""
+    from scipy.spatial import cKDTree
+
+    pos = np.asarray(pos, dtype=float)
+    grain_id = np.asarray(grain_id)
+    species = np.asarray(species)
+    box = np.asarray(desc["box_A"], dtype=float)
+    cell, basis, spec = lattice_arrays(desc["lattice"])
+    names = sorted(set(spec))
+    sp_index = np.array([names.index(x) for x in spec], dtype=np.int64)
+    d_nn = nearest_neighbour_distance(cell, basis)
+    tol = (1.0 - SEAM_FRACTION) * d_nn
+    reach = d_nn
+    by_id = {g["grain_id"]: g for g in desc["grains"]}
+    three_d = desc["kind"] == "voronoi3d"
+    several = len(desc["grains"]) > 1
+    others = cKDTree(pos) if several and len(pos) else None
+    out = {a: 0 for a in axes}
+    for lay in desc["layers"]:
+        ids = list(lay["grains"])
+        z0, z1 = float(lay["z0_A"]), float(lay["z1_A"])
+        seeds = np.array([by_id[i]["seed_A"] for i in ids], dtype=float)
+        lo3 = np.array([0.0, 0.0, z0])
+        hi3 = np.array([box[0], box[1], z1])
+        for k, gid in enumerate(ids):
+            R = quat_to_matrix(by_id[gid]["quat"])
+            own = {}
+            region = region_keep(box, z0, z1, seeds, k, three_d)
+            for a in axes:
+                lat_axes = [b for b in range(3) if b != a]
+                for side in (+1, -1):
+                    lo, hi = lo3.copy(), hi3.copy()
+                    if side > 0:
+                        lo[a], hi[a] = hi3[a] - EPS, hi3[a] + reach
+                    else:
+                        lo[a], hi[a] = lo3[a] - reach, lo3[a] - EPS
+
+                    def keep(p, a=a, lo=lo, hi=hi, lat_axes=lat_axes):
+                        m = (p[:, a] >= lo[a]) & (p[:, a] < hi[a])
+                        for b in lat_axes:
+                            m &= in_halfopen(p[:, b], lo3[b], hi3[b])
+                        return m
+
+                    sites, bi = fill_region(cell, basis, R, by_id[gid]["origin_A"], lo, hi, keep)
+                    if not len(sites):
+                        continue
+                    image = sites.copy()
+                    image[:, a] -= side * box[a]
+                    inner = np.ones(len(image), dtype=bool)
+                    for b in lat_axes:
+                        inner &= (image[:, b] >= lo3[b] + tol) & (image[:, b] < hi3[b] - tol)
+                    image, bi = image[inner], bi[inner]
+                    if len(image) and several:
+                        probe = image.copy()                  # on the edge, a float may fall out
+                        probe[:, a] = np.clip(probe[:, a], lo3[a], hi3[a] - 1e-3)
+                        mine = region(probe)
+                        image, bi = image[mine], bi[mine]
+                    for spi in np.unique(bi) if len(image) else []:
+                        pts = image[bi == spi]
+                        if spi not in own:
+                            sel = (grain_id == gid) & (species == sp_index[spi])
+                            own[spi] = cKDTree(pos[sel]) if sel.any() else None
+                        d = (np.full(len(pts), np.inf) if own[spi] is None
+                             else own[spi].query(pts)[0])
+                        gone = d > tol
+                        if gone.any() and others is not None:
+                            near_any = others.query(pts[gone])[0] <= float(desc["min_dist_A"]) + tol
+                            gone[np.flatnonzero(gone)[near_any]] = False
+                        out[a] += int(gone.sum())
+    return out
+
+
+def crystal_continuity(desc: dict, pos=None, grain_id=None, species=None) -> list:
     """Per axis: does the structure continue across the box faces on that axis? Three entries:
     None for yes, "grains" when the arrangement of the grains does not repeat (see
     grain_layout_continues), "crystal" when a grain does not: moving its crystal by the box edge
-    must put each site onto a site of the same species (within 5 % of d_nn)."""
+    must put each site onto a site of the same species (within 5 % of d_nn), "atoms" when atoms
+    are missing at the faces (missing_atoms_at_faces). The last test runs only when pos,
+    grain_id and species (the atoms of the build) are given."""
     box = np.asarray(desc["box_A"], dtype=float)
-    cell, basis, species = lattice_arrays(desc["lattice"])
+    cell, basis, species_of_site = lattice_arrays(desc["lattice"])
     tol = (1.0 - SEAM_FRACTION) * nearest_neighbour_distance(cell, basis)
     inv = np.linalg.inv(cell.T)
     out = ["grains" if not ok else None for ok in grain_layout_continues(desc)]
@@ -885,8 +972,13 @@ def crystal_continuity(desc: dict) -> list:
             if out[a] is None:
                 t = np.zeros(3)
                 t[a] = box[a]
-                if not translation_maps_crystal(cell, basis, species, inv @ (R.T @ t), tol):
+                if not translation_maps_crystal(cell, basis, species_of_site, inv @ (R.T @ t), tol):
                     out[a] = "crystal"
+    if pos is not None:
+        todo = [a for a in range(3) if out[a] is None]
+        for a, n in missing_atoms_at_faces(desc, pos, grain_id, species, todo).items():
+            if n:
+                out[a] = "atoms"
     return out
 
 
@@ -965,6 +1057,9 @@ def periodicity_note(per: dict) -> str:
         broken = " ".join(a for a in AXIS_NAMES if breaks.get(a) == reason and a not in close)
         if broken:
             why += f"; {text} do{'es' if reason == 'crystal' else ''} not continue across the {broken} faces"
+    missing = " ".join(a for a in AXIS_NAMES if breaks.get(a) == "atoms" and a not in close)
+    if missing:
+        why += f"; atoms are missing at the {missing} faces"
     return f"NOT periodic in {no}: {why}. LAMMPS: boundary {boundary} (s = shrink-wrapped)"
 
 

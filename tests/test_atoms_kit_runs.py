@@ -62,6 +62,10 @@ BUILDS = {
     "rot17": ("main", ["orient", "--element", "Au", "--a", "4.08", "--rotate-z", "17", "--box", "40", "40", "20.4"],
               None),
     "zone112": ("main", ["orient", "--element", "Au", "--zone", "1", "1", "2", "--box", *map(str, BOX_112)], None),
+    "si_gap": ("main", ["orient", "--element", "Si", "--a", "5.431", "--rotate-z", "0", "--box", "27.1", "27.1",
+                        "27.1", "--shift", "1.32", "1.31", "2.67"], None),
+    "bi_gap": ("main", ["bicrystal", "--element", "Cu", "--a", "3.615", "--box", "60", "18", "18", "--quat0", "1",
+                        "0", "0", "0", "--theta", "90", "--axis", "z", "--seed", "5", "--min-dist", "1.79"], None),
     "bi_sigma5": ("main", ["bicrystal", "--element", "Cu", "--a", "3.61", "--box", "60", "22.8316", "21.66",
                            "--quat0", "0.9870875", "0", "0", "-0.1601822", "--theta", "36.8698976", "--axis", "z",
                            "--seed", "1"], None),
@@ -549,7 +553,12 @@ def test_periodicity_of_each_structure_kind(shared):
     assert per["pbc"] == [False, False, False] and per["min_seam_distance_A"] < 0.95 * per["nn_distance_A"]
     # bicrystal: the two grains meet again across the x faces, so x is never periodic
     assert get(shared, "bicrystal")["periodicity"]["pbc"][0] is False
-    # atoms of two grains meeting across a face need only min_dist (Sigma 5 cell, y and z are periodic)
+    # missing planes at the faces and atoms of two grains meeting across a face (README "Periodic or not")
+    per = get(shared, "si_gap")["periodicity"]
+    assert per["pbc"] == [False, False, False] and "atoms are missing at the x y z faces" in per["note"]
+    assert per["break_reason"] == {"x": "atoms", "y": "atoms", "z": "atoms"}
+    per = get(shared, "bi_gap", codes=(0, 3))["periodicity"]      # 3: the density check fails too
+    assert per["pbc"] == [False, True, False] and per["break_reason"] == {"x": "grains", "z": "atoms"}
     per = get(shared, "bi_sigma5")["periodicity"]
     assert per["pbc"] == [False, True, True] and "boundary s p p" in per["note"]
     # polycrystals: cut at the box faces, atoms on opposite faces nearly overlap (below 1 A here)

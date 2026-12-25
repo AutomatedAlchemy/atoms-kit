@@ -54,7 +54,7 @@ apart, and all checks still pass.
 Every build computes the smallest distance across the faces with periodic images.
 `result.json` has it under `periodicity`: `pbc` (the periodic axes), `seam_distance_A` per
 axis, `min_seam_distance_A` and `continues` per axis. An axis counts as periodic only when
-all three hold:
+all four hold:
 
 - The distance across its faces, with all periodic axes repeated together (so also over the
   edges and corners), is at least 0.95 times the nearest-neighbour distance and at least the
@@ -65,6 +65,13 @@ all three hold:
   onto an atom of the same species (to within 5 % of the nearest-neighbour distance). A NaCl
   block cut at half a cell, or an fcc block along [111] with 5 layers, has fine distances and
   fails here.
+- No atoms are missing at the faces. For each grain, the ideal lattice sites just outside a
+  face (within one nearest-neighbour distance), moved by the box edge to the other face, each
+  need an atom of the same grain and species there (within 5 % of the nearest-neighbour
+  distance), unless the build removed that atom at a grain boundary. A box a little too short
+  can lose a plane on both sides: the distance across the faces is then larger than a
+  nearest-neighbour distance, and the crystal still repeats within the 5 %. This test refuses
+  it. The same holds for `--shift` or a random lattice origin of a bicrystal.
 - The arrangement of the grains repeats when the box is repeated. It does not along x for a
   bicrystal (the two grains meet again across the faces), along x and y for a layer with
   several grains, along z for several layers, and along every axis for a 3D polycrystal with

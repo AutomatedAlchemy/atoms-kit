@@ -593,22 +593,63 @@ def test_bicrystal_is_never_periodic_along_x():
     assert per["note"].startswith("NOT periodic in x") and "the grains do not continue across the x faces" in per["note"]
 
 
+def _periodicity_with_atoms(kind, box, lat, min_dist, **extra):
+    desc = core.make_description({"kind": kind, "box_A": box, "lattice": lat, "min_dist_A": min_dist,
+                                  **extra})
+    cell, basis, _ = core.lattice_arrays(lat)
+    built = core.build(desc)
+    d_nn = core.nearest_neighbour_distance(cell, basis)
+    breaks = core.crystal_continuity(desc, built["pos"], built["grain_id"], built["species"])
+    per = core.periodicity(built["pos"], box, min_dist, d_nn, breaks=breaks, grain_id=built["grain_id"])
+    return per, breaks, built
+
+
+def test_a_block_with_a_missing_plane_at_each_face_is_not_periodic():
+    # Si in a box of 4.99 cells with a shift: the planes at -0.04 and 27.12 A fall outside on both
+    # sides, no atom is closer than d_nn across the faces (3.76 A), and the crystal repeats within
+    # 5 % of d_nn. The atom count, 855 of 1000, shows the gap
+    si = core.lattice_from_element("Si", a=5.431)
+    kw = {"quat": [1, 0, 0, 0], "seed": 1, "shift_A": [1.32, 1.31, 2.67]}
+    per, breaks, built = _periodicity_with_atoms("single", [27.1, 27.1, 27.1], si, 1.65, **kw)
+    assert len(built["pos"]) == 855
+    assert per["seam_distance_A"]["x"] > core.nearest_neighbour_distance(*core.lattice_arrays(si)[:2])
+    assert breaks == ["atoms", "atoms", "atoms"]
+    assert per["pbc"] == [False, False, False] and per["break_reason"] == {"x": "atoms", "y": "atoms", "z": "atoms"}
+    assert per["note"].startswith("NOT periodic in x y z: smallest distance across the faces 3.76 A;")
+    assert "atoms are missing at the x y z faces" in per["note"] and "boundary s s s" in per["note"]
+    # five whole cells: every plane is there, with the same shift
+    per, breaks, built = _periodicity_with_atoms("single", [27.155, 27.155, 27.155], si, 1.65, **kw)
+    assert len(built["pos"]) == 1000 and breaks == [None, None, None] and per["pbc"] == [True, True, True]
+    # a box 0.01 A short of five cells: the plane at 27.155 falls outside, its image at 0.01 A
+    # is the plane at 0, so nothing is missing
+    per, breaks, _ = _periodicity_with_atoms("single", [27.145, 27.145, 27.145], si, 1.65,
+                                             quat=[1, 0, 0, 0], seed=1)
+    assert breaks == [None, None, None] and per["pbc"] == [True, True, True]
+
+
+def test_a_bicrystal_grain_that_lacks_a_plane_at_the_z_face_is_not_periodic_in_z():
+    # Cu, 90 degrees about z, box 18 A along z (plane spacing 1.81 A): grain 1 has 9 planes
+    # instead of 10 and a gap of 3.54 A at the z face
+    cu = core.lattice_from_element("Cu", a=3.615)
+    per, breaks, built = _periodicity_with_atoms(
+        "bicrystal", [60.0, 18.0, 18.0], cu, 1.79, quat0=[1, 0, 0, 0], theta_deg=90.0, axis="z", seed=5)
+    assert breaks == ["grains", None, "atoms"]
+    assert per["pbc"] == [False, True, False]
+    assert "atoms are missing at the z faces" in per["note"]
+
+
 def test_a_bicrystal_with_a_coincidence_cell_is_periodic_in_y_and_z():
     # Sigma 5 about z, both box edges are whole periods. Atoms of the two grains meet across the
     # y and z faces at 2.08 A, as they do inside the box (min_dist 1.79 A), but 0.95 d_nn is 2.43 A
     cu = core.lattice_from_element("Cu", a=3.61)
-    box = [60.0, 22.8316, 21.66]
-    desc = core.make_description({"kind": "bicrystal", "box_A": box, "lattice": cu, "min_dist_A": 1.787,
-                                  "quat0": [0.9870875, 0, 0, -0.1601822], "theta_deg": 36.8698976,
-                                  "axis": "z", "seed": 1})
-    built = core.build(desc)
-    d_nn = core.nearest_neighbour_distance(*core.lattice_arrays(cu)[:2])
-    breaks = core.crystal_continuity(desc)
-    per = core.periodicity(built["pos"], box, 1.787, d_nn, breaks=breaks, grain_id=built["grain_id"])
+    kw = dict(quat0=[0.9870875, 0, 0, -0.1601822], theta_deg=36.8698976, axis="z", seed=1)
+    per, breaks, built = _periodicity_with_atoms("bicrystal", [60.0, 22.8316, 21.66], cu, 1.787, **kw)
+    assert breaks == ["grains", None, None]
     assert per["pbc"] == [False, True, True] and per["note"].endswith("boundary s p p (s = shrink-wrapped)")
     assert per["distance_limit_other_grain_A"] == pytest.approx(1.786)
     # without the grain ids every pair has to be 0.95 d_nn apart, and y and z fail
-    assert core.periodicity(built["pos"], box, 1.787, d_nn, breaks=breaks)["pbc"] == [False, False, False]
+    plain = core.periodicity(built["pos"], [60.0, 22.8316, 21.66], 1.787, 2.553, breaks=breaks)
+    assert plain["pbc"] == [False, False, False]
 
 
 def test_two_atoms_of_different_grains_across_a_face_only_need_min_dist():

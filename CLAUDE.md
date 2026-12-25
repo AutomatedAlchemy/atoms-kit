@@ -108,7 +108,9 @@ The command list is the skill text: `main.py --print-skill`.
   least max(0.95 d_nn, min_dist - 0.001) (for a pair of different grains min_dist - 0.001,
   `grain_id` goes to `periodicity`) and the crystal continues across them: moving every
   grain by the box edge maps each site onto a site of the same species within 0.05 d_nn
-  (`crystal_continuity`; a NaCl block cut at half a cell or an fcc [111] stack that is not a
+  and no atom is missing at the faces (`missing_atoms_at_faces`: ideal sites just outside a
+  face, moved by the box edge, need an atom of the same grain and species within 0.05 d_nn, or
+  one removed at a grain boundary; break reason "atoms") (`crystal_continuity`; a NaCl block cut at half a cell or an fcc [111] stack that is not a
   multiple of 3 layers has fine distances and fails here). The build cut is not periodic, so polycrystals, and
   in practice bicrystals, fail it. x of a bicrystal is never periodic, whatever the distance
   (`grain_layout_continues`: the two grains meet again across the x faces); y and z follow the
