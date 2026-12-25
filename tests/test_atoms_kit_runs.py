@@ -686,6 +686,20 @@ def test_convert_does_not_take_a_converted_foreign_file_for_a_kit_build(env):
             assert "warning" not in tool.cmd_convert("foreign.extxyz", name), (source, name)
 
 
+@pytest.mark.parametrize("flags", ["T F T", "True False True", "true false true", "1 0 1"])
+def test_convert_keeps_the_pbc_flags_of_a_foreign_extxyz_in_every_spelling(env, flags):
+    from ase.build import bulk
+    from ase.io import write
+
+    tool = lib.load("tool", "atoms_tool.py")
+    write("f.extxyz", bulk("Au", cubic=True).repeat((2, 2, 2)), format="extxyz")
+    text = Path("f.extxyz").read_text()
+    assert text.count('pbc="T T T"') == 1
+    Path("f.extxyz").write_text(text.replace('pbc="T T T"', f'pbc="{flags}"'), encoding="utf-8")
+    tool.cmd_convert("f.extxyz", "out.extxyz")
+    assert 'pbc="T F T"' in Path("out.extxyz").read_text().splitlines()[1]
+
+
 def test_convert_of_a_foreign_extxyz_with_a_text_grain_id_column_still_converts(env):
     from ase.build import bulk
     from ase.io import write

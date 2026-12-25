@@ -952,11 +952,11 @@ def missing_atoms_at_faces(desc: dict, pos, grain_id, species, axes) -> dict:
                         image, bi = image[mine], bi[mine]
                     for spi in np.unique(bi) if len(image) else []:
                         pts = image[bi == spi]
-                        if spi not in own:
-                            sel = (grain_id == gid) & (species == sp_index[spi])
-                            own[spi] = cKDTree(pos[sel]) if sel.any() else None
-                        d = (np.full(len(pts), np.inf) if own[spi] is None
-                             else own[spi].query(pts)[0])
+                        el = int(sp_index[spi])               # sites of one element share a tree
+                        if el not in own:
+                            sel = (grain_id == gid) & (species == el)
+                            own[el] = cKDTree(pos[sel]) if sel.any() else None
+                        d = np.full(len(pts), np.inf) if own[el] is None else own[el].query(pts)[0]
                         gone = d > tol
                         if gone.any() and everything is not None:
                             near = everything.query_ball_point(pts[gone], float(desc["min_dist_A"]) + tol)

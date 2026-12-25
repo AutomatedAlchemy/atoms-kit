@@ -51,7 +51,7 @@ def read_any(path: str) -> dict:
                 box = None
             return {"pos": d["pos"], "species": d["species"], "box": box,
                     "grain_id": d.get("grain_id"), "layer": d.get("layer"),
-                    "pbc": [t == "T" for t in d["pbc"].split()] if fmt == "extxyz" else None,
+                    "pbc": [t in ("T", "True", "true", "1") for t in d["pbc"].split()] if fmt == "extxyz" else None,
                     "pbc_tested": bool(d.get("pbc_tested")) if fmt == "extxyz" else False}
         except (KeyError, ValueError, IndexError):
             pass
