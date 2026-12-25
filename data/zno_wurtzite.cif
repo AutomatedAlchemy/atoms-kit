@@ -1,5 +1,12 @@
 # ZnO wurtzite, P6_3mc (186): a polar compound test fixture for atoms-kit.
-# Hand-written for the tests (a, c and u are textbook values), not from a database.
+# Hand-written for the tests, not copied from a database. Compared on 2026-12-25 with the
+# Crystallography Open Database: no single entry has all three numbers.
+#   a = 3.2495, c = 5.2069 Å: both equal to COD 9008877 (R. W. G. Wyckoff, Crystal Structures 1, 2nd ed.,
+#     1963). That entry has u = 0.345 for O, 0.0369 less than the 0.3819 below.
+#   u = 0.3819: equal to COD 2107059 (J. Albertsson, S. C. Abrahams, A. Kvick, Acta Cryst. B 45, 34-40
+#     (1989)), whose cell is a = 3.2417, c = 5.1876 Å. COD 9004178 (K. Kihara, G. Donnay, Can. Mineral. 23,
+#     647-654 (1985), 293 K) has u = 0.3821, a = 3.2494 and c = 5.2038 Å, the closest cell with a usual u.
+# The numbers are left as they are.
 data_ZnO
 _cell_length_a 3.2495
 _cell_length_b 3.2495
