@@ -641,8 +641,9 @@ def test_a_real_operation_list_next_to_a_placeholder_is_not_checked_against_z(tm
     assert len(read(tmp_path, cif_text(MONO, header, [ATOM]))) == 4
 
 
-@pytest.mark.parametrize("hall", ["P 5", "P 5z", "-P 5", "P 2yn (x+1/0,y,z)", "-P 2ybc (x-z,y,z+3/0)"])
-def test_a_hall_symbol_with_a_five_fold_rotation_or_a_zero_denominator_is_refused_by_name(tmp_path, hall):
+@pytest.mark.parametrize("hall", ["P 5", "P 5z", "-P 5", "P 2yn (x+1/0,y,z)", "-P 2ybc (x-z,y,z+3/0)", "P 41z2",
+                                  "P 21y1", "P 2y (x+,y,z)", "P 2y (x++z,y,z)", "P 2y (x,y,)"])
+def test_a_hall_symbol_with_an_impossible_part_is_refused_by_name(tmp_path, hall):
     with pytest.raises(ValueError) as info:
         cs.hall_operations(hall)
     assert not isinstance(info.value, (KeyError, ZeroDivisionError))
@@ -800,5 +801,12 @@ def test_atom_sites_without_rows_or_without_a_cell_are_refused_with_a_sentence(t
     assert "no data block with a structure" in refusal(tmp_path, no_rows)
     no_cell = "\n".join(line for line in good.splitlines() if not line.startswith("_cell_length_a"))
     assert "no _cell_length_a" in refusal(tmp_path, no_cell)
-    assert "_cell_length_a is '?'" in refusal(tmp_path, good.replace("_cell_length_a 5.431", "_cell_length_a ?"))
+    for value in ("?", "0", "-5.431", "nan", "inf"):
+        assert f"_cell_length_a is '{value}'" in refusal(tmp_path, good.replace("_cell_length_a 5.431", f"_cell_length_a {value}"))
+    for value in ("0", "180", "-90"):
+        text = good.replace("_cell_angle_gamma 90", f"_cell_angle_gamma {value}")
+        assert text != good and f"_cell_angle_gamma is '{value}'" in refusal(tmp_path, text)
+    for atoms in (["Au1 Au ? ? ?"], ["Au1 Au 0 0 0", "H1 H 0.5 . 0.5"]):
+        assert "no number as a coordinate" in refusal(
+            tmp_path, cif_text(CUBIC, "_symmetry_space_group_name_H-M 'P 1'", atoms))
     assert len(read(tmp_path, good)) == 1

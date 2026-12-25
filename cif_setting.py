@@ -328,6 +328,8 @@ def _triplet(text: str, whole: str) -> tuple:
         raise ValueError(f"not a Hall symbol: {whole!r}")
     matrix, shift = np.zeros((3, 3), dtype=int), np.zeros(3, dtype=int)
     for i, part in enumerate(parts):
+        if not re.fullmatch(r"[+-]?[^+-]+([+-][^+-]+)*", part):          # x+ or x+-y
+            raise ValueError(f"not a Hall symbol: {whole!r}")
         for sign, term in re.findall(r"([+-]?)([^+-]+)", part):
             factor = -1 if sign == "-" else 1
             if term in ("x", "y", "z"):
@@ -392,6 +394,8 @@ def hall_operations(text: str) -> frozenset:
         if not match:
             raise ValueError(f"not a Hall symbol: {text!r}")
         negative, n, screw1, axis, letters, screw2 = match.groups()
+        if screw1 and screw2:
+            raise ValueError(f"not a Hall symbol: {text!r}")
         n, screw = int(n), screw1 or screw2
         if (axis == "*" and n != 3) or (axis in ("'", '"') and n != 2):
             raise ValueError(f"not a Hall symbol: {text!r}")
@@ -859,15 +863,24 @@ def _check_elements(block) -> None:
 # ── reading ─────────────────────────────────────────────────────────────────
 
 def _check_cell(block) -> None:
-    """Raises CifRefused when the block lacks a cell item or gives one as no number (for example '?')."""
+    """Raises CifRefused when the block lacks a cell item, or gives a cell item or an atom coordinate that is
+    no usable number (for example '?')."""
     for tag in block.cell_tags:
         if tag not in block:
             raise CifRefused(f"the file gives atom sites but no {tag}; add the cell (all six _cell_length_ and "
                              f"_cell_angle_ items)")
         try:
-            float(str(block[tag]).split("(")[0])
+            value = float(str(block[tag]).split("(")[0])
         except ValueError:
-            raise CifRefused(f"the item {tag} is '{block[tag]}', which is no number; give the cell length or angle") from None
+            value = np.nan
+        if not 0 < value < (180 if "angle" in tag else np.inf):
+            raise CifRefused(f"the item {tag} is '{block[tag]}', which is no cell {'angle' if 'angle' in tag else 'length'}; "
+                             f"give the number")
+    for tag in (f"_atom_site_{kind}_{axis}" for kind in ("fract", "cartn") for axis in "xyz"):
+        bad = [value for value in block.get(tag, []) if isinstance(value, str)]
+        if bad:
+            raise CifRefused(f"an atom site has '{bad[0]}' and no number as a coordinate ({tag}); give the "
+                             f"coordinate or remove the atom")
 
 
 def read_cif(path, index=-1, **kwargs):
