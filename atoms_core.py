@@ -790,11 +790,12 @@ AXIS_NAMES = "xyz"
 SEAM_FRACTION = 0.95        # an axis is periodic from this share of d_nn across its faces
 
 
-def seam_distance(pos, box, axes, reach: float):
+def seam_distance(pos, box, axes, reach: float, grain_id=None, same=None):
     """Smallest distance between an atom and a periodic image of an atom when the orthogonal
     box (3,) is repeated along `axes` (a list of 0, 1, 2; all combinations of shifts).
     Only pairs closer than `reach` are searched: a result at `reach` means nothing is closer.
-    None for no atoms or no axes."""
+    With grain_id (an integer per atom), same=True looks at pairs of one grain only and
+    same=False at pairs of two different grains. None for no atoms or no axes."""
     from scipy.spatial import cKDTree
 
     pos = np.asarray(pos, dtype=float)
@@ -802,6 +803,7 @@ def seam_distance(pos, box, axes, reach: float):
     axes = list(axes)
     if len(pos) == 0 or not axes:
         return None
+    gid = None if grain_id is None or same is None else np.asarray(grain_id)
     best = float(reach)
     for shifts in itertools.product((-1, 0, 1), repeat=len(axes)):
         if not any(shifts):
@@ -819,9 +821,19 @@ def seam_distance(pos, box, axes, reach: float):
             shift[a] = k * box[a]
         if not image.any() or not near.any():
             continue
-        d, _ = cKDTree(pos[image] + shift).query(pos[near], k=1, distance_upper_bound=best)
-        if np.isfinite(d).any():
-            best = min(best, float(d[np.isfinite(d)].min()))
+        if gid is None:
+            d, _ = cKDTree(pos[image] + shift).query(pos[near], k=1, distance_upper_bound=best)
+            if np.isfinite(d).any():
+                best = min(best, float(d[np.isfinite(d)].min()))
+            continue
+        im_idx, near_idx = np.flatnonzero(image), np.flatnonzero(near)
+        found = cKDTree(pos[near_idx]).sparse_distance_matrix(
+            cKDTree(pos[im_idx] + shift), max_distance=best, output_type="ndarray")
+        if len(found):
+            same_grain = gid[near_idx[found["i"]]] == gid[im_idx[found["j"]]]
+            d = found["v"][same_grain if same else ~same_grain]
+            if len(d):
+                best = min(best, float(d.min()))
     return best
 
 
@@ -878,32 +890,52 @@ def crystal_continuity(desc: dict) -> list:
     return out
 
 
-def periodicity(pos, box, min_dist: float, d_nn: float, breaks=None) -> dict:
+def periodicity(pos, box, min_dist: float, d_nn: float, breaks=None, grain_id=None) -> dict:
     """Which axes of the box can be read as periodic. An axis counts as periodic when the
     smallest distance across its two faces, with all periodic axes repeated together, is at
     least 0.95 d_nn (the crystal's nearest-neighbour distance) and at least min_dist - 1e-3,
     and when `breaks` (per axis: None, or why the crystal does not continue there, see
     crystal_continuity) is None for it. breaks=None leaves out that test.
+    With grain_id (per atom), 0.95 d_nn holds for pairs of one grain only: two atoms of
+    different grains across a face need min_dist - 1e-3, as they do inside the box.
     Returns pbc (3 bools), periodic (all three), seam_distance_A per axis (that axis alone),
     min_seam_distance_A (all three axes repeated: what a box periodic in every direction
-    would see), nn_distance_A, distance_limit_A, continues (per axis, when `breaks` is given),
-    break_reason (the axes where it does not, with the reason) and note (one line, ASCII)."""
+    would see), nn_distance_A, distance_limit_A (and distance_limit_other_grain_A with
+    grain_id), continues (per axis, when `breaks` is given), break_reason (the axes where it
+    does not, with the reason) and note (one line, ASCII)."""
     limit = max(SEAM_FRACTION * float(d_nn), float(min_dist) - 1e-3)
+    limit_other = float(min_dist) - 1e-3
     reach = 2.0 * max(float(d_nn), float(min_dist))
     breaks_given = breaks is not None
     breaks = list(breaks) if breaks_given else [None, None, None]
-    single = [seam_distance(pos, box, [a], reach) for a in range(3)]
-    axes = [a for a in range(3) if single[a] is not None and single[a] >= limit and breaks[a] is None]
+    grains = grain_id is not None and len(np.unique(grain_id)) > 1
+
+    def too_close(axes):
+        """The smallest distance over all pairs, and whether a pair is below its limit."""
+        low = seam_distance(pos, box, axes, reach)
+        if low is None or not grains:
+            return low, low is not None and low < limit
+        same = seam_distance(pos, box, axes, reach, grain_id, True)
+        other = seam_distance(pos, box, axes, reach, grain_id, False)
+        return low, same < limit or other < limit_other
+
+    single = [too_close([a]) for a in range(3)]
+    close = [s[1] for s in single]
+    single = [s[0] for s in single]
+    axes = [a for a in range(3) if single[a] is not None and not close[a] and breaks[a] is None]
     while axes:
-        joint = seam_distance(pos, box, axes, reach)
-        if joint is None or joint >= limit:
+        joint, joint_close = too_close(axes)
+        if joint is None or not joint_close:
             break
         axes.remove(min(axes, key=lambda a: single[a]))     # a corner image is too close
     pbc = [a in axes for a in range(3)]
     out = {"pbc": pbc, "periodic": all(pbc),
            "seam_distance_A": {AXIS_NAMES[a]: single[a] for a in range(3)},
            "min_seam_distance_A": seam_distance(pos, box, [0, 1, 2], reach),
-           "nn_distance_A": float(d_nn), "distance_limit_A": limit}
+           "nn_distance_A": float(d_nn), "distance_limit_A": limit,
+           "distance_too_small": {AXIS_NAMES[a]: bool(close[a]) for a in range(3)}}
+    if grains:
+        out["distance_limit_other_grain_A"] = limit_other
     if breaks_given:
         out["continues"] = {AXIS_NAMES[a]: breaks[a] is None for a in range(3)}
         out["break_reason"] = {AXIS_NAMES[a]: breaks[a] for a in range(3) if breaks[a]}
@@ -922,7 +954,8 @@ def periodicity_note(per: dict) -> str:
     breaks = per.get("break_reason") or {}
     seam = per.get("seam_distance_A") or {}
     limit = per.get("distance_limit_A", 0.0)
-    close = [a for a in AXIS_NAMES if a in no and (a not in breaks or (seam.get(a) or 0.0) < limit)]
+    small = per.get("distance_too_small") or {a: (seam.get(a) or 0.0) < limit for a in AXIS_NAMES}
+    close = [a for a in AXIS_NAMES if a in no and (a not in breaks or small.get(a))]
     if close or not breaks:
         why = (f"across the faces atoms are as close as {dist_text} "
                f"(nearest neighbours {per['nn_distance_A']:.2f} A)")

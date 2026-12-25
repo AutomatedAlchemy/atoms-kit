@@ -62,6 +62,9 @@ BUILDS = {
     "rot17": ("main", ["orient", "--element", "Au", "--a", "4.08", "--rotate-z", "17", "--box", "40", "40", "20.4"],
               None),
     "zone112": ("main", ["orient", "--element", "Au", "--zone", "1", "1", "2", "--box", *map(str, BOX_112)], None),
+    "bi_sigma5": ("main", ["bicrystal", "--element", "Cu", "--a", "3.61", "--box", "60", "22.8316", "21.66",
+                           "--quat0", "0.9870875", "0", "0", "-0.1601822", "--theta", "36.8698976", "--axis", "z",
+                           "--seed", "1"], None),
     "bulk40": ("main", ["bulk", "--element", "Au", "--a", "4.08", "--box", "40", "40", "40"], None),
     "mg_zone": ("main", ["from-cif", MG_SPACES, "--box", "20", "20", "20", "--zone", "0", "0", "1"], None),
     "mg_plain": ("main", ["from-cif", MG_SPACES, "--box", "20", "20", "20"], None),
@@ -546,6 +549,9 @@ def test_periodicity_of_each_structure_kind(shared):
     assert per["pbc"] == [False, False, False] and per["min_seam_distance_A"] < 0.95 * per["nn_distance_A"]
     # bicrystal: the two grains meet again across the x faces, so x is never periodic
     assert get(shared, "bicrystal")["periodicity"]["pbc"][0] is False
+    # atoms of two grains meeting across a face need only min_dist (Sigma 5 cell, y and z are periodic)
+    per = get(shared, "bi_sigma5")["periodicity"]
+    assert per["pbc"] == [False, True, True] and "boundary s p p" in per["note"]
     # polycrystals: cut at the box faces, atoms on opposite faces nearly overlap (below 1 A here)
     for key in ("layered", "voronoi3d"):
         r = get(shared, key)

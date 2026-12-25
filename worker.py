@@ -70,7 +70,8 @@ def main():
     cell, basis, _ = core.lattice_arrays(lat)
     per = core.periodicity(built["pos"], desc["box_A"], desc["min_dist_A"],
                            core.nearest_neighbour_distance(cell, basis),
-                           breaks=core.crystal_continuity(desc))
+                           breaks=core.crystal_continuity(desc),
+                           grain_id=built["grain_id"])
     log(per["note"])
     simrun.write_text("structure.extxyz",
                       core.extxyz_text(built["pos"], built["species_names"], built["species"],

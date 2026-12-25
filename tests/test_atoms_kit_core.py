@@ -593,6 +593,33 @@ def test_bicrystal_is_never_periodic_along_x():
     assert per["note"].startswith("NOT periodic in x") and "the grains do not continue across the x faces" in per["note"]
 
 
+def test_a_bicrystal_with_a_coincidence_cell_is_periodic_in_y_and_z():
+    # Sigma 5 about z, both box edges are whole periods. Atoms of the two grains meet across the
+    # y and z faces at 2.08 A, as they do inside the box (min_dist 1.79 A), but 0.95 d_nn is 2.43 A
+    cu = core.lattice_from_element("Cu", a=3.61)
+    box = [60.0, 22.8316, 21.66]
+    desc = core.make_description({"kind": "bicrystal", "box_A": box, "lattice": cu, "min_dist_A": 1.787,
+                                  "quat0": [0.9870875, 0, 0, -0.1601822], "theta_deg": 36.8698976,
+                                  "axis": "z", "seed": 1})
+    built = core.build(desc)
+    d_nn = core.nearest_neighbour_distance(*core.lattice_arrays(cu)[:2])
+    breaks = core.crystal_continuity(desc)
+    per = core.periodicity(built["pos"], box, 1.787, d_nn, breaks=breaks, grain_id=built["grain_id"])
+    assert per["pbc"] == [False, True, True] and per["note"].endswith("boundary s p p (s = shrink-wrapped)")
+    assert per["distance_limit_other_grain_A"] == pytest.approx(1.786)
+    # without the grain ids every pair has to be 0.95 d_nn apart, and y and z fail
+    assert core.periodicity(built["pos"], box, 1.787, d_nn, breaks=breaks)["pbc"] == [False, False, False]
+
+
+def test_two_atoms_of_different_grains_across_a_face_only_need_min_dist():
+    pos = np.array([[0.0, 2.5, 2.5], [3.0, 2.5, 2.5]])     # 2.0 A apart across the x faces
+    box = [5.0, 5.0, 5.0]
+    assert not core.periodicity(pos, box, 1.75, 2.5)["pbc"][0]
+    assert core.periodicity(pos, box, 1.75, 2.5, grain_id=[0, 1])["pbc"][0]
+    assert not core.periodicity(pos, box, 1.75, 2.5, grain_id=[0, 0])["pbc"][0]
+    assert not core.periodicity(pos, box, 2.2, 2.5, grain_id=[0, 1])["pbc"][0]
+
+
 def test_grain_layout_continues_by_kind():
     lat = core.lattice_from_element("Au", a=A)
     box = [40.0, 40.0, 40.0]

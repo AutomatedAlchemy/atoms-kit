@@ -58,7 +58,9 @@ all three hold:
 
 - The distance across its faces, with all periodic axes repeated together (so also over the
   edges and corners), is at least 0.95 times the nearest-neighbour distance and at least the
-  `--min-dist` of the build minus 0.001 A.
+  `--min-dist` of the build minus 0.001 A. Two atoms of different grains need only the
+  `--min-dist` minus 0.001 A, as they do inside the box. The 0.95 times holds for two atoms of
+  one grain.
 - The crystal continues across the faces: moving every grain by the box edge puts each atom
   onto an atom of the same species (to within 5 % of the nearest-neighbour distance). A NaCl
   block cut at half a cell, or an fcc block along [111] with 5 layers, has fine distances and
