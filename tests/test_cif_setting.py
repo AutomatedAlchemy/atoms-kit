@@ -644,3 +644,19 @@ def test_a_hall_symbol_with_a_five_fold_rotation_or_a_zero_denominator_is_refuse
     assert f"'{hall}'" in alone and "Hall symbol" in alone
     beside = refusal(tmp_path, cif_text(MONO, f"_space_group_IT_number 14\n_space_group_name_Hall '{hall}'", [ATOM]))
     assert f"'{hall}'" in beside and "Hall symbol" in beside and "cannot be read" in beside
+
+
+@pytest.mark.parametrize("hall", [
+    "-P 2yn (0 0 1) junk", "-P 2yn (0 0 1) (0 0 1)", "-P 2yn (0 0 1) -P 2yn", "-P 2yn (0 0 1) (x,y,z)",
+    "-P 2ybc (x-z,y,z) junk", "-P 2ybc (x-z,y,z) (0 0 1)", "-P 2ybc (x-z,y,z) (x-z,y,z)", "-P 2ybc (x-z,y,z)1"])
+def test_text_after_a_shift_or_a_change_of_basis_in_a_hall_symbol_is_refused(tmp_path, hall):
+    with pytest.raises(ValueError):
+        cs.hall_operations(hall)
+    assert f"'{hall}'" in refusal(tmp_path, cif_text(MONO, f"_space_group_name_Hall '{hall}'", [ATOM]))
+    beside = refusal(tmp_path, cif_text(MONO, f"_space_group_IT_number 14\n_space_group_name_Hall '{hall}'", [ATOM]))
+    assert f"'{hall}'" in beside and "cannot be read" in beside
+
+
+@pytest.mark.parametrize("hall", ["-P 2yn (0 0 1)", "-P 2yn (0 0 1)  ", "-P 2ybc (x-z,y,z)", "-P 2ybc (x-z,y,z) "])
+def test_a_shift_or_a_change_of_basis_at_the_end_of_a_hall_symbol_is_read(hall):
+    assert len(cs.hall_operations(hall)) == 4

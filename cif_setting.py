@@ -361,12 +361,14 @@ def hall_operations(text: str) -> frozenset:
     match = re.search(r"\(\s*(-?\d+)\s+(-?\d+)\s+(-?\d+)\s*\)", s)
     if match:
         shift = np.array([int(g) for g in match.groups()])
-        s = s[:match.start()]
     else:
-        match = re.search(r"\(([^()]*[xyz][^()]*)\)", s)
+        match = next((m for m in re.finditer(r"\(([^()]*)\)", s) if re.search("[xyz]", m.group(1))), None)
         if match:
             basis = _triplet(match.group(1), text)
-            s = s[:match.start()]
+    if match:
+        if s[match.end():].strip():
+            raise ValueError(f"not a Hall symbol: {text!r}")
+        s = s[:match.start()]
     tokens = s.split()
     if not tokens or tokens[0].lstrip("-").upper() not in _CENTRING:
         raise ValueError(f"not a Hall symbol: {text!r}")
