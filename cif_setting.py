@@ -634,7 +634,8 @@ def _statements(block, no, symbols):
         if state:
             out.append(("the item _symmetry_space_group_setting", state))
     system = (_first(block, SYSTEM_TAGS) or "").lower()
-    if kind == "rhomb" and system in ("hexagonal", "rhombohedral"):
+    # many files name the lattice there, not the axes, so it counts only when the cell does not show the axes
+    if kind == "rhomb" and system in ("hexagonal", "rhombohedral") and _cell_axes(block) is None:
         out.append((f"the crystal system '{system}'", ("set", 1 if system == "hexagonal" else 2)))
     return out
 

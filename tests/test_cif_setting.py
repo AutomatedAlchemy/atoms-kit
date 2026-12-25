@@ -132,6 +132,12 @@ def test_r_group_cell_decides_or_the_file_is_refused(tmp_path):
     assert len(read(tmp_path, cif_text(HEX, header, atoms))) == 30
     rh = ["Al1 Al 0.352 0.352 0.352", "O1 O 0.556 0.944 0.25"]
     assert len(read(tmp_path, cif_text(RHOMB, "_space_group_IT_number 167", rh))) == 10
+    # the crystal system often names the lattice, not the axes: the cell decides
+    for system in ("_symmetry_cell_setting rhombohedral", "_space_group_crystal_system rhombohedral"):
+        for name in ("_space_group_IT_number 167", "_symmetry_space_group_name_H-M 'R -3 c :H'"):
+            assert len(read(tmp_path, cif_text(HEX, f"{name}\n{system}", atoms))) == 30
+    header = "_space_group_IT_number 167\n_symmetry_cell_setting hexagonal"
+    assert len(read(tmp_path, cif_text(RHOMB, header, rh))) == 10
     odd = (4.759, 4.759, 4.759, 90, 90, 100)
     assert "hexagonal or with rhombohedral axes" in refusal(tmp_path, cif_text(odd, "_space_group_IT_number 167", atoms))
     assert "rhombohedral axes for space group 167" in refusal(
