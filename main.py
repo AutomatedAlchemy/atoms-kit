@@ -92,6 +92,7 @@ Each message says what to add. This holds for `from-cif`, `--cif`, `info` and `c
 {CMD} orient --from last --zone 1 1 0 --x 0 0 1 --box 40.79 40.38 40.38
 {CMD} bicrystal --element Au --box 224 224 100 --theta 2 --axis z --seed 1
 {CMD} bicrystal --element Au --box 122.38 61.2 61.19 --theta 10 --axis x --quat0 1 0 0 0
+# the next specimen follows arXiv:2612.06060, Table S2 (12 grains, 10 nm per layer, 10 A step)
 {CMD} polycrystal --mode layered --element Au --layers 2 --thickness-nm 10 --grains 12 --scan 16x16 --step 10 --margin 48 --seed 1
 {CMD} polycrystal --mode layered --element Au --layers 3 --thickness-nm 5 8 5 --grains 6 --side 150 --seed 2
 {CMD} polycrystal --mode voronoi3d --element Au --box 100 100 100 --grains 8 --seed 1

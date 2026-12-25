@@ -1073,7 +1073,7 @@ def periodicity_note(per: dict) -> str:
 
 
 def kabsch(src, dst) -> np.ndarray:
-    """Rotation T that minimises sum |T src_i - dst_i|^2."""
+    """Rotation T that minimises sum |T src_i - dst_i|^2 (Kabsch, Acta Cryst. A 32, 922, 1976)."""
     H = np.asarray(src).T @ np.asarray(dst)
     U, _, Vt = np.linalg.svd(H)
     d = 1.0 if np.linalg.det(Vt.T @ U.T) > 0 else -1.0

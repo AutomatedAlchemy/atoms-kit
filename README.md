@@ -155,6 +155,13 @@ list. Without the alias, run `python3 main.py` instead of `atoms-kit`. Runs go t
 - `convert` keeps `grain_id` and `layer` only in extxyz.
 - The structures are not relaxed.
 
+## References
+
+- The skill example `polycrystal --mode layered ... --layers 2 --thickness-nm 10 --grains 12 --step 10` follows the specimen of S. You et al., Automated crystal orientation mapping by analytic azimuthal-harmonic correlation of sparse Bragg peak lists, arXiv:2612.06060 (2026), Supplementary Table S2, CC BY 4.0: <https://arxiv.org/abs/2612.06060>. The example scans 16 x 16 instead of 64 x 64, and its margin of 48 is not from the paper.
+- Lattice constants, bulk bases and file reading use ASE: A. Hjorth Larsen et al., The atomic simulation environment - a Python library for working with atoms, J. Phys.: Condens. Matter 29, 273002 (2017): <https://doi.org/10.1088/1361-648X/aa680e>.
+- Crystal symmetry operations use spglib: A. Togo, K. Shinohara, I. Tanaka, Spglib: a software library for crystal symmetry search, Sci. Technol. Adv. Mater.: Methods 4, 2384822 (2024): <https://doi.org/10.1080/27660400.2024.2384822>.
+- The measured grain orientations come from the best rotation between two sets of vectors: W. Kabsch, A solution for the best rotation to relate two sets of vectors, Acta Cryst. A 32, 922-923 (1976): <https://doi.org/10.1107/S0567739476001873>.
+
 ## Tests and licence
 
 ```bash
