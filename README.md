@@ -18,10 +18,13 @@ What it can't build:
   that is partly empty is filled completely. All checks still pass.
 - Periodic polycrystals. See [Periodic or not](#periodic-or-not) before you simulate one.
 
-A CIF is refused when its space group symbol ends in a setting, such as `R3c:H`, and the file
-gives no space group number. If the file lists its symmetry operations (`x, y, z` and so on),
-delete the `:H` and it builds. Without that list the atoms can end up in wrong places, with or
-without the `:H`, and the checks still pass: compare the number of atoms per cell.
+A CIF that lists its symmetry operations (`x, y, z` and so on) is read as written. Without that
+list the kit uses the setting the file states: `:1` or `:2` after the symbol, `:H` or `:R` for an
+R group, or the items for setting, IT coordinate system code and Hall symbol. It refuses the file
+when the setting is open: two origin choices without `:1` or `:2`, an R group whose cell is neither
+hexagonal nor rhombohedral, or a symbol for a non-standard axis setting (`P c m n`). It also
+compares the atoms with `_cell_formula_units_Z` and the formula sum. An element symbol in
+capitals (`SI`) is refused, because ASE would read it as sulphur. Each message says what to add.
 
 ## Example
 

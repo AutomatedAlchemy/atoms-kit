@@ -26,6 +26,7 @@ The command list is the skill text: `main.py --print-skill`.
 | `simrun.py` | the simrun template, the same file in every kit. Never edit. |
 | `worker.py` | runs in the run folder under atoms-python: builds, writes files, computes check values into `summary.json`. |
 | `atoms_core.py` | numpy core: quaternions, lattices, `fill_region`, Voronoi assignment, boundary removal, orientation measurement, file writers and readers. |
+| `cif_setting.py` | CIF reading for `lattice_from_cif`: the setting of a file without symmetry operations, the Z check, capital element symbols. The same file as in mlip-kit; edit both. Standard library, numpy and ASE. |
 | `atoms_tool.py` | engine helper outside run folders: `resolve` (lattice), `info FILE`, `convert`. |
 | `data/mg_hcp.cif` | hexagonal Mg test fixture (P6_3/mmc). |
 | `data/zno_wurtzite.cif`, `data/cu_monoclinic.cif` | test fixtures: a polar compound (P6_3mc) and a low-symmetry cell. |
@@ -34,6 +35,12 @@ The command list is the skill text: `main.py --print-skill`.
 
 - Lab frame: beam along +z, z = 0 entrance surface, Å. Quaternion (w, x, y, z), w >= 0,
   active crystal -> lab, `r_lab = R(q) r_crystal`.
+- CIF input (`atoms_core.lattice_from_cif`, `cif_setting.read_cif`): a file with symmetry operations is
+  read as ASE reads it. Without them the setting comes from the file (`:1`, `:2`, `:H`, `:R`, setting,
+  IT coordinate system code, Hall symbol) or the file is refused (`CifRefused`, a `ValueError`): two
+  origin choices, an R group whose cell does not decide, a non-standard axis setting. Z and the formula
+  sum are compared with the atom count. A type symbol in capitals (`SI`) is refused. `info` and
+  `convert` still read CIF with plain ASE.
 - Lattice cell rows a1, a2, a3 in lower-triangular form (a1 along x). Crystal position
   `(n + b) @ cell`; lab position `R(q) @ that + origin_A`.
 - Outputs per run (roles): `structure_extxyz` (species, pos, grain_id, layer; cell = box,

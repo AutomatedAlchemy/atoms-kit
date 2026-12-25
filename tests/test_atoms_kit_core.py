@@ -119,6 +119,34 @@ def test_orientation_of_compound_and_low_symmetry_cifs(fixture, box):
                              species=b["species"])["orientation_back_deg"] > 179
 
 
+def test_cif_without_operations_reads_the_stated_setting_or_is_refused(tmp_path):
+    text = """data_si
+_cell_length_a 5.431
+_cell_length_b 5.431
+_cell_length_c 5.431
+_cell_angle_alpha 90
+_cell_angle_beta 90
+_cell_angle_gamma 90
+_symmetry_space_group_name_H-M '{symbol}'
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+Si1 Si 0.125 0.125 0.125
+"""
+    path = tmp_path / "si.cif"
+    path.write_text(text.format(symbol="F d -3 m :2"))
+    assert len(core.lattice_from_cif(str(path))["basis_frac"]) == 8
+    path.write_text(text.format(symbol="F d -3 m"))
+    with pytest.raises(ValueError, match="two origin choices.*add :1 or :2"):
+        core.lattice_from_cif(str(path))
+    path.write_text(text.format(symbol="F d -3 m :2").replace("Si1 Si", "SI1 SI"))
+    with pytest.raises(ValueError, match="'SI'.*'Si'"):
+        core.lattice_from_cif(str(path))
+
+
 def test_hexagonal_cif_fixture_density_and_neighbour_distance():
     lat = core.lattice_from_cif(str(lib.KIT_DIR / "data" / "mg_hcp.cif"))
     a, c = 3.2094, 5.2105

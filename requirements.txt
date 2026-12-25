@@ -1,7 +1,7 @@
 # main.py is standard library only (Python 3.9+) except for --install / --remove,
 # which need the installer protocol:
 cli-tools-kit>=1.0,<2
-# The engine (worker.py, atoms_core.py, atoms_tool.py) needs numpy, scipy, ase and spglib.
+# The engine (worker.py, atoms_core.py, cif_setting.py, atoms_tool.py) needs numpy, scipy, ase and spglib.
 # `atoms-kit setup-venv` installs them from requirements-engine.txt into
 # ~/.local/share/atoms-kit/venv. ATOMS_KIT_PYTHON names another python that has them.
 # Tested with numpy 2.2.6, scipy 1.17.1, ase 3.28.0, spglib 2.7.0.

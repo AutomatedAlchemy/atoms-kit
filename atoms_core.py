@@ -234,9 +234,18 @@ def lattice_from_element(element: str, structure=None, a=None, c=None) -> dict:
 
 
 def lattice_from_cif(path: str) -> dict:
-    from ase.io import read
+    """Lattice of the last structure in a CIF. cif_setting.CifRefused (a ValueError) says what
+    to add to a file that does not state its space group setting or writes SI for Si."""
+    try:
+        from cif_setting import read_cif
+    except ImportError:                      # the kit folder is not on sys.path (tests load this file by path)
+        import os
+        import sys
 
-    atoms = read(str(path), format="cif")
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from cif_setting import read_cif
+
+    atoms = read_cif(str(path), index=-1)
     cell = standard_cell(atoms.cell[:])
     lat = _lattice_dict(cell, atoms.get_scaled_positions(wrap=True), atoms.get_chemical_symbols(),
                         cif=str(path).rsplit("/", 1)[-1], a_source="CIF")
