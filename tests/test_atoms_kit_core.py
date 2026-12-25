@@ -577,7 +577,8 @@ def test_seam_distance_none_when_no_pair_is_within_reach():
     assert per["pbc"] == [False, True, True] and "more than 5.00 A" in per["note"]
     # no atoms: not periodic, and the note still says so
     per = core.periodicity(np.zeros((0, 3)), [5.0] * 3, 2.0, 2.5)
-    assert per["pbc"] == [False, False, False] and "no atoms" in per["note"]
+    assert per["note"] == "NOT periodic in x y z: the structure has no atoms. LAMMPS: boundary s s s (s = shrink-wrapped)"
+    assert per["pbc"] == [False, False, False]
     # a note from a result with a distance that is None and no search radius (older result.json)
     assert "no atoms" in core.periodicity_note({"pbc": [True] * 3, "periodic": True, "min_seam_distance_A": None})
 
@@ -708,6 +709,10 @@ def test_a_bicrystal_grain_that_lacks_a_plane_at_the_z_face_is_not_periodic_in_z
     assert breaks == ["grains", None, "atoms"]
     assert per["pbc"] == [False, True, False]
     assert "atoms are missing at the z faces" in per["note"]
+    # a min_dist near d_nn (2.556 A): the neighbours in the same grain do not excuse the missing plane
+    _, breaks, _ = _periodicity_with_atoms(
+        "bicrystal", [60.0, 18.0, 18.0], cu, 2.45, quat0=[1, 0, 0, 0], theta_deg=90.0, axis="z", seed=5)
+    assert breaks == ["grains", None, "atoms"]
 
 
 def test_a_bicrystal_with_a_coincidence_cell_is_periodic_in_y_and_z():

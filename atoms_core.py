@@ -909,7 +909,7 @@ def missing_atoms_at_faces(desc: dict, pos, grain_id, species, axes) -> dict:
     by_id = {g["grain_id"]: g for g in desc["grains"]}
     three_d = desc["kind"] == "voronoi3d"
     several = len(desc["grains"]) > 1
-    others = cKDTree(pos) if several and len(pos) else None
+    everything = cKDTree(pos) if several and len(pos) else None
     out = {a: 0 for a in axes}
     for lay in desc["layers"]:
         ids = list(lay["grains"])
@@ -958,9 +958,10 @@ def missing_atoms_at_faces(desc: dict, pos, grain_id, species, axes) -> dict:
                         d = (np.full(len(pts), np.inf) if own[spi] is None
                              else own[spi].query(pts)[0])
                         gone = d > tol
-                        if gone.any() and others is not None:
-                            near_any = others.query(pts[gone])[0] <= float(desc["min_dist_A"]) + tol
-                            gone[np.flatnonzero(gone)[near_any]] = False
+                        if gone.any() and everything is not None:
+                            near = everything.query_ball_point(pts[gone], float(desc["min_dist_A"]) + tol)
+                            excused = [bool(np.any(grain_id[n] != gid)) for n in near]
+                            gone[np.flatnonzero(gone)[excused]] = False
                         out[a] += int(gone.sum())
     return out
 
@@ -1070,7 +1071,9 @@ def periodicity_note(per: dict) -> str:
     small = per.get("distance_too_small") or {
         a: seam.get(a) is not None and seam[a] < limit for a in AXIS_NAMES}
     close = [a for a in AXIS_NAMES if a in no and (a not in breaks or small.get(a))]
-    if close or not breaks:
+    if dist_text == "no atoms" and not breaks:
+        why = "the structure has no atoms"
+    elif close or not breaks:
         why = (f"across the faces atoms are as close as {dist_text} "
                f"(nearest neighbours {per['nn_distance_A']:.2f} A)")
     else:
