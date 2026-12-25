@@ -239,7 +239,7 @@ def _mono_axis(base: str) -> tuple:
         if match:
             return "c", match.group(1) + match.group(2)
         match = re.fullmatch(r"([a-z])(.+)11", key)
-        if match and not match.group(2).endswith("1"):
+        if match and not match.group(2).startswith("1"):     # P1211 is P 1 21 1, P2111 is P 21 1 1
             return "a", match.group(1) + match.group(2)
     return "b", key
 

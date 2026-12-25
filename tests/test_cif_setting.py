@@ -660,3 +660,45 @@ def test_text_after_a_shift_or_a_change_of_basis_in_a_hall_symbol_is_refused(tmp
 @pytest.mark.parametrize("hall", ["-P 2yn (0 0 1)", "-P 2yn (0 0 1)  ", "-P 2ybc (x-z,y,z)", "-P 2ybc (x-z,y,z) "])
 def test_a_shift_or_a_change_of_basis_at_the_end_of_a_hall_symbol_is_read(hall):
     assert len(cs.hall_operations(hall)) == 4
+
+
+def _compact_monoclinic_names():
+    """(no, setting, axis, spaced, compact) for the symbols of ASE written with the unique axis b, a and c."""
+    out = []
+    for no, setting, symbol in cs._table():
+        if no not in cs.MONO_GROUPS:
+            continue
+        lattice, *tokens = symbol.split()
+        x = "".join(tokens)
+        for axis, spaced in (("b", f"{lattice} 1 {x} 1"), ("a", f"{lattice} {x} 1 1"), ("c", f"{lattice} 1 1 {x}")):
+            out.append((no, setting, axis, spaced, spaced.replace(" ", "")))
+    return out
+
+
+@pytest.mark.parametrize("no,setting,axis,spaced,compact", _compact_monoclinic_names())
+@pytest.mark.parametrize("with_number", [True, False])
+def test_a_monoclinic_symbol_without_spaces_names_the_same_axis_as_with_spaces(tmp_path, no, setting, axis, spaced,
+                                                                               compact, with_number):
+    number = f"_space_group_IT_number {no}\n" if with_number else ""
+    if axis == "b":
+        spaced_atoms = read(tmp_path, cif_text(MONO, f"{number}_symmetry_space_group_name_H-M '{spaced}'", [ATOM]))
+        compact_atoms = read(tmp_path, cif_text(MONO, f"{number}_symmetry_space_group_name_H-M '{compact}'", [ATOM]))
+        assert sorted_frac(compact_atoms) == sorted_frac(spaced_atoms)
+    else:
+        text = refusal(tmp_path, cif_text(MONO, f"{number}_symmetry_space_group_name_H-M '{compact}'", [ATOM]))
+        assert f"unique axis {axis}" in text, (compact, text)
+
+
+@pytest.mark.parametrize("compact,spaced,no", [("P1211", "P 1 21 1", 4), ("P121/c1", "P 1 21/c 1", 14),
+                                                ("P121/n1", "P 1 21/n 1", 14), ("C12/c1", "C 1 2/c 1", 15),
+                                                ("P1m1", "P 1 m 1", 6)])
+def test_the_usual_short_spellings_of_unique_axis_b_are_read(tmp_path, compact, spaced, no):
+    for number in ("", f"\n_space_group_IT_number {no}"):
+        got = read(tmp_path, cif_text(MONO, f"_symmetry_space_group_name_H-M '{compact}'{number}", [ATOM]))
+        want = read(tmp_path, cif_text(MONO, f"_symmetry_space_group_name_H-M '{spaced}'{number}", [ATOM]))
+        assert sorted_frac(got) == sorted_frac(want)
+
+
+def test_p2111_is_the_unique_axis_a_and_is_refused_for_that_reason(tmp_path):
+    for header in ("_symmetry_space_group_name_H-M 'P2111'", "_symmetry_space_group_name_H-M 'P2111'\n_space_group_IT_number 4"):
+        assert "unique axis a" in refusal(tmp_path, cif_text(MONO, header, [ATOM]))
